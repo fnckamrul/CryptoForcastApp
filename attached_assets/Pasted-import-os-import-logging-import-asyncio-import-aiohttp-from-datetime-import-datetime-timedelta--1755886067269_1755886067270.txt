@@ -1,0 +1,488 @@
+import os
+import logging
+import asyncio
+import aiohttp
+from datetime import datetime, timedelta
+from telegram import Update
+from telegram.ext import Application, CommandHandler, ContextTypes, filters
+import json
+import re
+import matplotlib.pyplot as plt
+import numpy as np
+from io import BytesIO
+
+# Configure logging
+logging.basicConfig(
+    format="%(asctime)s - %(name)s - %(levelname)s - %(message)s",
+    level=logging.INFO
+)
+logger = logging.getLogger(__name__)
+
+# API Configuration
+API_KEYS = {
+    "COINGECKO": os.getenv("COINGECKO_API_KEY", ""),
+    "CRYPTOPANIC": os.getenv("CRYPTOPANIC_API_KEY", ""),
+    "WHALE_ALERT": os.getenv("WHALE_ALERT_API_KEY", ""),
+    "TOKEN_UNLOCK": os.getenv("TOKEN_UNLOCK_API_KEY", "")
+}
+
+API_ENDPOINTS = {
+    "COINGECKO_ID": "https://api.coingecko.com/api/v3/coins/list",
+    "COINGECKO_DATA": "https://api.coingecko.com/api/v3/coins/{}?localization=false&tickers=true&market_data=true&community_data=true&developer_data=true",
+    "TOKEN_UNLOCK": "https://api.token.unlocks.app/v1/unlocks?token={}&period=30d",
+    "DEFILLAMA": "https://api.llama.fi/protocol/{}",
+    "BINANCE_LISTINGS": "https://api.binance.com/api/v3/exchangeInfo",
+    "CRYPTOPANIC": "https://cryptopanic.com/api/v1/posts/?auth_token={}&currencies={}&kind=news",
+    "GITHUB_ACTIVITY": "https://api.github.com/repos/{}/commits?since={}",
+    "CERTIK_AUDIT": "https://api.certik.com/v1/chain/projects?search={}&limit=1",
+    "WHALE_ALERT": "https://api.whale-alert.io/v1/transactions?api_key={}&min_value=500000&currency={}",
+    "SOCIALBLADE": "https://api.socialblade.com/v3/telegram/user/{}"
+}
+
+class CryptoResearchBot:
+    def __init__(self):
+        self.session = None
+        self.binance_listings = []
+        self.coin_cache = {}
+        self.last_fetch = datetime.min
+
+    async def init_session(self):
+        self.session = aiohttp.ClientSession()
+        await self.fetch_binance_listings()
+
+    async def close_session(self):
+        if self.session:
+            await self.session.close()
+            
+    async def fetch_binance_listings(self):
+        """Cache Binance listings for faster lookup"""
+        try:
+            async with self.session.get(API_ENDPOINTS["BINANCE_LISTINGS"]) as response:
+                data = await response.json()
+                self.binance_listings = [s['symbol'] for s in data['symbols']]
+                self.last_fetch = datetime.now()
+        except Exception as e:
+            logger.error(f"Binance listings fetch failed: {e}")
+            self.binance_listings = []
+
+    async def get_coingecko_id(self, symbol: str) -> str:
+        """Get CoinGecko ID from symbol with caching"""
+        if symbol.lower() in self.coin_cache:
+            return self.coin_cache[symbol.lower()]
+            
+        try:
+            async with self.session.get(API_ENDPOINTS["COINGECKO_ID"]) as response:
+                coins = await response.json()
+                for coin in coins:
+                    if coin["symbol"].lower() == symbol.lower():
+                        self.coin_cache[symbol.lower()] = coin["id"]
+                        return coin["id"]
+        except Exception as e:
+            logger.error(f"CoinGecko ID lookup failed: {e}")
+        return None
+
+    async def fetch_data(self, coin_id: str, symbol: str) -> dict:
+        """Fetch data from all APIs concurrently"""
+        tasks = {
+            "coingecko": self.get_coingecko_data(coin_id),
+            "unlock": self.get_token_unlock_data(coin_id),
+            "tvl": self.get_tvl_data(coin_id),
+            "binance": self.check_binance_listing(symbol),
+            "news": self.get_news_sentiment(symbol),
+            "github": self.get_github_activity(coin_id),
+            "audit": self.get_audit_info(coin_id),
+            "whales": self.get_whale_activity(symbol),
+            "social": self.get_social_stats(coin_id)
+        }
+        
+        results = {}
+        for key, task in tasks.items():
+            try:
+                results[key] = await task
+            except Exception as e:
+                logger.error(f"API {key} failed: {e}")
+                results[key] = {}
+        
+        return results
+
+    async def get_coingecko_data(self, coin_id: str) -> dict:
+        url = API_ENDPOINTS["COINGECKO_DATA"].format(coin_id)
+        async with self.session.get(url) as response:
+            return await response.json()
+
+    async def get_token_unlock_data(self, coin_id: str) -> dict:
+        if not API_KEYS["TOKEN_UNLOCK"]:
+            return {}
+        url = API_ENDPOINTS["TOKEN_UNLOCK"].format(coin_id)
+        async with self.session.get(url, headers={"Authorization": f"Bearer {API_KEYS['TOKEN_UNLOCK']}"}) as response:
+            return await response.json()
+
+    async def get_tvl_data(self, coin_id: str) -> dict:
+        url = API_ENDPOINTS["DEFILLAMA"].format(coin_id)
+        async with self.session.get(url) as response:
+            data = await response.json()
+            return {
+                "tvl": data.get("tvl", [{}])[-1].get("totalLiquidityUSD", 0),
+                "chains": [chain["name"] for chain in data.get("chains", [])]
+            }
+
+    async def check_binance_listing(self, symbol: str) -> bool:
+        # Refresh cache if older than 6 hours
+        if datetime.now() - self.last_fetch > timedelta(hours=6):
+            await self.fetch_binance_listings()
+        return f"{symbol}USDT" in self.binance_listings
+
+    async def get_news_sentiment(self, symbol: str) -> dict:
+        if not API_KEYS["CRYPTOPANIC"]:
+            return {}
+        url = API_ENDPOINTS["CRYPTOPANIC"].format(API_KEYS["CRYPTOPANIC"], symbol)
+        async with self.session.get(url) as response:
+            data = await response.json()
+            return {
+                "news_count": len(data.get("results", [])),
+                "sentiment": self.calculate_news_sentiment(data.get("results", []))
+            }
+
+    async def get_github_activity(self, coin_id: str) -> dict:
+        # Get repo from CoinGecko data first
+        async with self.session.get(API_ENDPOINTS["COINGECKO_DATA"].format(coin_id)) as response:
+            data = await response.json()
+            repo_url = data.get("links", {}).get("repos_url", {}).get("github", [""])[0]
+            if not repo_url:
+                return {}
+                
+        # Extract owner/repo from URL
+        match = re.search(r"github\.com/([^/]+/[^/]+)", repo_url)
+        if not match:
+            return {}
+        repo_path = match.group(1)
+        
+        # Get recent commits
+        since_date = (datetime.now() - timedelta(days=30)).strftime("%Y-%m-%dT%H:%M:%SZ")
+        url = API_ENDPOINTS["GITHUB_ACTIVITY"].format(repo_path, since_date)
+        async with self.session.get(url) as response:
+            commits = await response.json()
+            return {
+                "commit_count": len(commits),
+                "contributors": len({commit['author']['login'] for commit in commits if commit.get('author')}),
+                "repo": repo_path
+            }
+
+    async def get_audit_info(self, coin_id: str) -> dict:
+        url = API_ENDPOINTS["CERTIK_AUDIT"].format(coin_id)
+        async with self.session.get(url) as response:
+            data = await response.json()
+            projects = data.get("projects", [])
+            if not projects:
+                return {}
+            return {
+                "audited": True,
+                "security_score": projects[0].get("securityScore", 0),
+                "audit_reports": projects[0].get("auditReports", [])
+            }
+
+    async def get_whale_activity(self, symbol: str) -> dict:
+        if not API_KEYS["WHALE_ALERT"]:
+            return {}
+        url = API_ENDPOINTS["WHALE_ALERT"].format(API_KEYS["WHALE_ALERT"], symbol)
+        async with self.session.get(url) as response:
+            data = await response.json()
+            transactions = data.get("transactions", [])
+            return {
+                "count": len(transactions),
+                "total_value": sum(t.get("amount_usd", 0) for t in transactions),
+                "buy_ratio": sum(1 for t in transactions if t.get("from").get("owner_type") == "exchange") / len(transactions) if transactions else 0
+            }
+
+    async def get_social_stats(self, coin_id: str) -> dict:
+        # Get from CoinGecko community data
+        url = API_ENDPOINTS["COINGECKO_DATA"].format(coin_id)
+        async with self.session.get(url) as response:
+            data = await response.json()
+            community = data.get("community_data", {})
+            return {
+                "telegram": community.get("telegram_channel_user_count", 0),
+                "twitter": community.get("twitter_followers", 0),
+                "reddit": community.get("reddit_subscribers", 0)
+            }
+
+    def calculate_news_sentiment(self, news_items: list) -> float:
+        if not news_items:
+            return 0.5  # Neutral
+        
+        sentiment_map = {"positive": 1, "negative": 0, "neutral": 0.5}
+        total_weight = 0
+        sentiment_sum = 0
+        
+        for item in news_items:
+            votes = item.get("votes", {})
+            weight = votes.get("important", 0) + 1
+            sentiment = sentiment_map.get(item.get("sentiment", "neutral"), 0.5)
+            
+            total_weight += weight
+            sentiment_sum += sentiment * weight
+            
+        return sentiment_sum / total_weight if total_weight else 0.5
+
+    async def analyze_coin(self, symbol: str) -> dict:
+        """Comprehensive 10-factor analysis"""
+        coin_id = await self.get_coingecko_id(symbol)
+        if not coin_id:
+            return {"error": f"Coin {symbol} not found"}
+        
+        data = await self.fetch_data(coin_id, symbol)
+        return await self.evaluate_coin(symbol, coin_id, data)
+
+    async def evaluate_coin(self, symbol: str, coin_id: str, data: dict) -> dict:
+        """Evaluate coin based on 10 criteria"""
+        # Extract data
+        cg = data.get("coingecko", {})
+        market_data = cg.get("market_data", {})
+        community_data = cg.get("community_data", {})
+        dev_data = cg.get("developer_data", {})
+        
+        # 1. Market Presence
+        binance_listed = data.get("binance", False)
+        market_cap = market_data.get("market_cap", {}).get("usd", 0)
+        volume_24h = market_data.get("total_volume", {}).get("usd", 0)
+        avg_volume = market_data.get("total_volume", {}).get("usd", 0)  # Simplified
+        
+        # 2. Team & Project (simulated)
+        team_known = bool(cg.get("development_status") == "active")
+        notable_backers = bool(cg.get("categories"))  # Simplified
+        
+        # 3. Tokenomics
+        circ_supply = market_data.get("circulating_supply", 0)
+        total_supply = market_data.get("total_supply", circ_supply)
+        unlock_data = data.get("unlock", {}).get("data", {})
+        upcoming_unlock = unlock_data.get("unlockedIn30d", 0) if unlock_data else 0
+        
+        # 4. Liquidity & TVL
+        tvl = data.get("tvl", {}).get("tvl", 0)
+        tvl_ratio = tvl / market_cap if market_cap else 0
+        
+        # 5. Price Action
+        price_change_24h = market_data.get("price_change_percentage_24h", 0)
+        whale_buy_ratio = data.get("whales", {}).get("buy_ratio", 0)
+        
+        # 6. Sentiment & News
+        news_sentiment = data.get("news", {}).get("sentiment", 0.5)
+        reddit_sentiment = community_data.get("sentiment_votes_up_percentage", 50) / 100
+        
+        # 7. Token Unlock Risk
+        unlock_risk = "Low"
+        if upcoming_unlock > 0.1:  # 10%
+            unlock_risk = "High"
+        elif upcoming_unlock > 0.05:  # 5%
+            unlock_risk = "Medium"
+            
+        # 8. Community & Ecosystem
+        github_activity = data.get("github", {}).get("commit_count", 0)
+        chains = data.get("tvl", {}).get("chains", [])
+        
+        # 9. Fundamental Utility
+        categories = cg.get("categories", [])
+        use_case_strength = 1 if "decentralized-exchange" in categories else 0.5
+        
+        # 10. Security & History
+        audit_score = data.get("audit", {}).get("security_score", 0)
+        rugpull_risk = 0.2 if not team_known and audit_score < 80 else 0.8
+        
+        # Calculate verdict
+        positives = sum([
+            binance_listed,
+            market_cap > 100_000_000,  # $100M market cap
+            circ_supply / total_supply > 0.6 if total_supply else False,
+            tvl_ratio > 0.3,
+            price_change_24h > 0,
+            (news_sentiment + reddit_sentiment) / 2 > 0.6,
+            unlock_risk == "Low",
+            github_activity > 10,
+            use_case_strength > 0.7,
+            rugpull_risk > 0.7
+        ])
+        
+        # Prepare detailed report
+        report = {
+            "symbol": symbol,
+            "id": coin_id,
+            "verdict": "✅ GOOD" if positives >= 7 else "⚠️ AVERAGE" if positives >= 4 else "❌ BAD",
+            "details": {
+                "market_presence": {
+                    "binance": binance_listed,
+                    "market_cap": f"${market_cap/1e6:.2f}M",
+                    "volume_ratio": f"{(volume_24h/avg_volume):.2f}" if avg_volume else "N/A",
+                    "volatility": f"{market_data.get('price_change_percentage_24h', 0):.2f}%"
+                },
+                "team_project": {
+                    "team": "Known" if team_known else "Anonymous",
+                    "backers": "Notable" if notable_backers else "Unknown",
+                    "partnerships": bool(cg.get("platforms"))  # Simplified
+                },
+                "tokenomics": {
+                    "supply_ratio": f"{(circ_supply/total_supply)*100:.2f}%" if total_supply else "N/A",
+                    "upcoming_unlock": f"{upcoming_unlock*100:.2f}%",
+                    "insider_holdings": "Unknown",  # Would require blockchain analysis
+                    "whale_concentration": "Unknown"
+                },
+                "liquidity": {
+                    "tvl": f"${tvl/1e6:.2f}M",
+                    "tvl_ratio": f"{tvl_ratio:.2f}",
+                    "liquidity_health": "Healthy" if tvl_ratio > 0.3 else "Weak"
+                },
+                "price_action": {
+                    "trend": "Bullish" if price_change_24h > 0 else "Bearish",
+                    "whale_activity": "Buying" if whale_buy_ratio > 0.6 else "Selling" if whale_buy_ratio < 0.4 else "Neutral"
+                },
+                "sentiment": {
+                    "news_score": f"{news_sentiment*100:.1f}%",
+                    "social_score": f"{reddit_sentiment*100:.1f}%",
+                    "hype_index": "High" if (news_sentiment + reddit_sentiment)/2 > 0.7 else "Low"
+                },
+                "unlock_risk": {
+                    "risk": unlock_risk,
+                    "upcoming": f"{upcoming_unlock*100:.2f}%",
+                    "insider_unlock": "Unknown"
+                },
+                "community": {
+                    "telegram": community_data.get("telegram_channel_user_count", "N/A"),
+                    "github_activity": github_activity,
+                    "ecosystem": f"{len(chains)} chains"
+                },
+                "utility": {
+                    "use_case": categories[0] if categories else "Unknown",
+                    "revenue_model": "Yes" if "decentralized-finance-defi" in categories else "No",
+                    "token_type": "Utility" if "utility-token" in [t.lower() for t in categories] else "Governance"
+                },
+                "security": {
+                    "audit_score": audit_score,
+                    "hack_history": "None" if audit_score > 90 else "Unknown",
+                    "rugpull_risk": "Low" if rugpull_risk > 0.7 else "High"
+                }
+            },
+            "positives": positives,
+            "charts": await self.generate_charts(cg)
+        }
+        return report
+
+    async def generate_charts(self, cg_data: dict) -> dict:
+        """Generate price and volume charts"""
+        try:
+            # Price chart
+            prices = cg_data["market_data"]["sparkline_7d"]["price"]
+            timestamps = np.arange(len(prices))
+            
+            plt.figure(figsize=(10, 4))
+            plt.plot(timestamps, prices, color='blue')
+            plt.title("7-Day Price Trend")
+            plt.grid(True)
+            price_chart = BytesIO()
+            plt.savefig(price_chart, format='png')
+            price_chart.seek(0)
+            plt.close()
+            
+            # Volume chart
+            volumes = cg_data["market_data"]["total_volumes"]
+            timestamps = np.arange(len(volumes))
+            
+            plt.figure(figsize=(10, 4))
+            plt.bar(timestamps, volumes, color='green')
+            plt.title("Trading Volume")
+            plt.grid(True)
+            volume_chart = BytesIO()
+            plt.savefig(volume_chart, format='png')
+            volume_chart.seek(0)
+            plt.close()
+            
+            return {
+                "price": price_chart,
+                "volume": volume_chart
+            }
+        except Exception as e:
+            logger.error(f"Chart generation failed: {e}")
+            return {}
+
+# Telegram Bot Setup
+bot = CryptoResearchBot()
+
+async def start(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    await update.message.reply_text(
+        "🔍 Crypto Research Bot - Professional Analysis\n\n"
+        "Commands:\n"
+        "/analyze <symbol> - Full coin analysis\n"
+        "/risk <symbol> - Token unlock risk report\n"
+        "/whales <symbol> - Whale activity report\n"
+        "/compare <symbol1> <symbol2> - Compare two coins"
+    )
+
+async def analyze_coin(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    symbol = context.args[0].upper() if context.args else None
+    if not symbol:
+        await update.message.reply_text("❌ Please provide a coin symbol (e.g. /analyze BTC)")
+        return
+        
+    try:
+        report = await bot.analyze_coin(symbol)
+        if "error" in report:
+            await update.message.reply_text(report["error"])
+            return
+            
+        # Format response
+        response = (
+            f"🔍 Coin: {report['symbol']} ({report['id']})\n"
+            f"✅ Binance Listed: {'Yes' if report['details']['market_presence']['binance'] else 'No'}\n"
+            f"💰 Market Cap: {report['details']['market_presence']['market_cap']}\n"
+            f"📦 Unlock Risk: {report['details']['unlock_risk']['risk']} "
+            f"(upcoming: {report['details']['unlock_risk']['upcoming']})\n"
+            f"📈 Trend: {report['details']['price_action']['trend']} "
+            f"(24h: {report['details']['market_presence']['volatility']})\n"
+            f"📰 Sentiment: {report['details']['sentiment']['news_score']} positive\n"
+            f"🧠 Team: {report['details']['team_project']['team']}\n"
+            f"💧 TVL: {report['details']['liquidity']['tvl']} "
+            f"(Health: {report['details']['liquidity']['liquidity_health']})\n"
+            f"🛡️ Audit Score: {report['details']['security']['audit_score']}/100\n\n"
+            f"📌 Verdict: {report['verdict']} (Positive factors: {report['positives']}/10)"
+        )
+        
+        await update.message.reply_text(response)
+        
+        # Send charts if available
+        if report.get("charts"):
+            await update.message.reply_photo(photo=report["charts"]["price"])
+            await update.message.reply_photo(photo=report["charts"]["volume"])
+            
+    except Exception as e:
+        logger.error(f"Analysis failed: {e}")
+        await update.message.reply_text("⚠️ Analysis failed. Please try again later.")
+
+async def main() -> None:
+    """Start the bot."""
+    token = os.getenv("TELEGRAM_BOT_TOKEN")
+    if not token:
+        raise ValueError("TELEGRAM_BOT_TOKEN environment variable not set")
+    
+    application = Application.builder().token(token).build()
+    await bot.init_session()
+
+    # Register commands
+    application.add_handler(CommandHandler("start", start))
+    application.add_handler(CommandHandler("analyze", analyze_coin))
+    application.add_handler(CommandHandler("risk", analyze_coin))  # Simplified
+    application.add_handler(CommandHandler("whales", analyze_coin))  # Simplified
+
+    # Run bot until shutdown
+    await application.initialize()
+    await application.start()
+    await application.updater.start_polling()
+    
+    # Keep running until interrupted
+    while True:
+        await asyncio.sleep(3600)  # Sleep for 1 hour
+
+    await application.updater.stop()
+    await application.stop()
+    await application.shutdown()
+    await bot.close_session()
+
+if __name__ == "__main__":
+    asyncio.run(main())

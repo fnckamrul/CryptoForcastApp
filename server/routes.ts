@@ -13,6 +13,8 @@ import {
   generateMonthlyReport
 } from "./scheduler";
 import { getComprehensiveMarketData } from "./marketData";
+import { VolumeTracker } from "./volumeTracker";
+import { CoinResearcher } from "./coinResearch";
 
 export async function registerRoutes(app: Express): Promise<Server> {
   
@@ -190,6 +192,57 @@ export async function registerRoutes(app: Express): Promise<Server> {
       res.json(marketData);
     } catch (error) {
       res.status(500).json({ message: "Failed to get market data" });
+    }
+  });
+
+  // Volume tracking endpoint
+  app.get("/api/volume-tracking", async (req, res) => {
+    try {
+      const volumeTracker = new VolumeTracker();
+      const volumeData = await volumeTracker.analyzeVolumeData();
+      res.json(volumeData);
+    } catch (error) {
+      res.status(500).json({ message: "Failed to get volume data" });
+    }
+  });
+
+  // Coin research endpoint
+  app.get("/api/coin-research", async (req, res) => {
+    try {
+      const { symbols } = req.query;
+      const coinResearcher = new CoinResearcher();
+      
+      if (!symbols) {
+        // Default symbols for research
+        const defaultSymbols = ['BTC', 'ETH', 'SOL', 'ADA', 'DOT', 'LINK', 'UNI', 'AVAX'];
+        const research = await coinResearcher.generateResearchSummary(defaultSymbols);
+        res.json(research);
+      } else {
+        const symbolArray = (symbols as string).split(',');
+        const research = await coinResearcher.generateResearchSummary(symbolArray);
+        res.json(research);
+      }
+    } catch (error) {
+      res.status(500).json({ message: "Failed to get coin research data" });
+    }
+  });
+
+  // Individual coin research endpoint
+  app.get("/api/coin-research/:symbol", async (req, res) => {
+    try {
+      const { symbol } = req.params;
+      const coinResearcher = new CoinResearcher();
+      await coinResearcher.initializeBinanceListings();
+      const research = await coinResearcher.researchCoin(symbol.toUpperCase());
+      
+      if (!research) {
+        res.status(404).json({ message: "Coin not found" });
+        return;
+      }
+      
+      res.json(research);
+    } catch (error) {
+      res.status(500).json({ message: "Failed to research coin" });
     }
   });
 

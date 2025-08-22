@@ -1,4 +1,7 @@
 import axios from 'axios';
+import { MacroAnalyzer } from './macroAnalyzer';
+import { VolumeTracker } from './volumeTracker';
+import { CoinResearcher } from './coinResearch';
 
 export interface MarketData {
   fearGreedIndex: number;
@@ -349,14 +352,17 @@ export function analyzeEconomicIndicators(indicators: EconomicIndicator[]): {
 // Comprehensive Market Analysis
 export async function getComprehensiveMarketData(): Promise<MarketData> {
   try {
-    const [fearGreed, funding, liquidations, etfFlows, economicEvents, whaleActivity, socialSentiment] = await Promise.all([
+    const macroAnalyzer = new MacroAnalyzer();
+    
+    const [fearGreed, funding, liquidations, etfFlows, economicEvents, whaleActivity, socialSentiment, macroData] = await Promise.all([
       getFearGreedIndex(),
       getFundingRates(),
       getLiquidationData(),
       getETFFlows(),
       getEconomicEvents(),
       getWhaleActivity(),
-      getSocialSentiment()
+      getSocialSentiment(),
+      macroAnalyzer.fetchCurrentMacroData()
     ]);
 
     // Generate simulated economic indicators

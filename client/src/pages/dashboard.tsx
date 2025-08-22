@@ -20,7 +20,10 @@ import {
   DollarSign,
   ArrowUpDown,
   Users,
-  Waves
+  Waves,
+  Search,
+  Shield,
+  Target
 } from "lucide-react";
 import { format, getYear, getMonth, getDaysInMonth } from "date-fns";
 
@@ -120,6 +123,226 @@ interface DashboardSummary {
   recentAccuracy: AccuracyRecord[];
   recentActivity: ActivityLog[];
   marketData: MarketData;
+}
+
+interface VolumeData {
+  trendingTokens: TokenData[];
+  stableTokens: TokenData[];
+  topGainers: TokenData[];
+  topLosers: TokenData[];
+  highVolumeTokens: TokenData[];
+}
+
+interface TokenData {
+  symbol: string;
+  oldestVolume: number;
+  latestVolume: number;
+  avgBuyPrice3d: number;
+  latestBuyPrice: number;
+  priceChangePct: number;
+  buySellRatio: number;
+  trendStatus: 'UP' | 'DOWN' | 'STABLE';
+  strengthScore: number;
+  consistent: boolean;
+  volumeChange: number;
+}
+
+interface CoinResearchData {
+  symbol: string;
+  name: string;
+  marketCap: number;
+  volume24h: number;
+  priceChange24h: number;
+  binanceListed: boolean;
+  overallScore: number;
+  verdict: 'BUY' | 'HOLD' | 'SELL' | 'AVOID';
+  riskLevel: 'LOW' | 'MEDIUM' | 'HIGH';
+  analysis: string[];
+}
+
+interface ResearchSummary {
+  totalCoins: number;
+  buyRecommendations: number;
+  sellRecommendations: number;
+  averageScore: number;
+  topPerformers: CoinResearchData[];
+  riskiest: CoinResearchData[];
+}
+
+// Volume Tracking Section Component
+function VolumeTrackingSection() {
+  const { data: volumeData, isLoading } = useQuery<VolumeData>({
+    queryKey: ['/api/volume-tracking'],
+    refetchInterval: 30000 // Refresh every 30 seconds
+  });
+
+  if (isLoading) {
+    return <div className="text-center py-4 text-slate-400">Loading volume data...</div>;
+  }
+
+  const formatVolume = (volume: number) => {
+    if (volume >= 1_000_000_000) return `${(volume / 1_000_000_000).toFixed(1)}B`;
+    if (volume >= 1_000_000) return `${(volume / 1_000_000).toFixed(1)}M`;
+    if (volume >= 1_000) return `${(volume / 1_000).toFixed(1)}K`;
+    return volume.toFixed(0);
+  };
+
+  return (
+    <div className="space-y-4" data-testid="volume-tracking">
+      <div className="text-xs text-slate-400 mb-3">Top Trending by Volume Change</div>
+      {volumeData?.trendingTokens?.slice(0, 8).map((token, index) => (
+        <div key={index} className="flex items-center justify-between p-3 bg-slate-700 rounded-lg">
+          <div className="flex items-center space-x-3">
+            <div className="flex flex-col">
+              <div className="flex items-center space-x-2">
+                <span className="text-sm font-medium text-white">{token.symbol.replace('USDT', '')}</span>
+                {token.consistent && <span className="text-xs">🔥</span>}
+              </div>
+              <div className="text-xs text-slate-400">
+                Vol: {formatVolume(token.oldestVolume)} → {formatVolume(token.latestVolume)}
+              </div>
+            </div>
+          </div>
+          <div className="text-right">
+            <div className={`text-sm font-medium ${
+              token.volumeChange > 0 ? 'signal-up' : 'signal-down'
+            }`}>
+              {token.volumeChange > 0 ? '+' : ''}{token.volumeChange.toFixed(1)}%
+            </div>
+            <div className={`text-xs ${
+              token.priceChangePct > 0 ? 'text-green-400' : 'text-red-400'
+            }`}>
+              Price: {token.priceChangePct > 0 ? '+' : ''}{token.priceChangePct.toFixed(1)}%
+            </div>
+          </div>
+        </div>
+      )) || (
+        <div className="text-center py-4 text-slate-400 text-sm">
+          No volume data available
+        </div>
+      )}
+      <div className="pt-3 border-t border-slate-700">
+        <div className="text-xs text-slate-400 mb-2">Quick Stats</div>
+        <div className="grid grid-cols-2 gap-4">
+          <div className="text-center">
+            <div className="text-lg font-bold crypto-teal">{volumeData?.topGainers?.length || 0}</div>
+            <div className="text-xs text-slate-400">Gainers</div>
+          </div>
+          <div className="text-center">
+            <div className="text-lg font-bold crypto-blue">{volumeData?.stableTokens?.length || 0}</div>
+            <div className="text-xs text-slate-400">Stable</div>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// Coin Research Section Component  
+function CoinResearchSection() {
+  const { data: researchData, isLoading } = useQuery<ResearchSummary>({
+    queryKey: ['/api/coin-research'],
+    refetchInterval: 300000 // Refresh every 5 minutes
+  });
+
+  if (isLoading) {
+    return <div className="text-center py-4 text-slate-400">Loading research data...</div>;
+  }
+
+  const getVerdictColor = (verdict: string) => {
+    switch (verdict) {
+      case 'BUY': return 'text-green-400';
+      case 'HOLD': return 'text-blue-400';
+      case 'SELL': return 'text-orange-400';
+      case 'AVOID': return 'text-red-400';
+      default: return 'text-slate-400';
+    }
+  };
+
+  const getRiskColor = (risk: string) => {
+    switch (risk) {
+      case 'LOW': return 'text-green-400';
+      case 'MEDIUM': return 'text-yellow-400';
+      case 'HIGH': return 'text-red-400';
+      default: return 'text-slate-400';
+    }
+  };
+
+  return (
+    <div className="space-y-4" data-testid="coin-research">
+      {/* Research Summary */}
+      <div className="grid grid-cols-3 gap-4 mb-4">
+        <div className="text-center p-3 bg-slate-700 rounded-lg">
+          <div className="text-lg font-bold text-white">{researchData?.totalCoins || 0}</div>
+          <div className="text-xs text-slate-400">Analyzed</div>
+        </div>
+        <div className="text-center p-3 bg-slate-700 rounded-lg">
+          <div className="text-lg font-bold signal-up">{researchData?.buyRecommendations || 0}</div>
+          <div className="text-xs text-slate-400">Buy Signals</div>
+        </div>
+        <div className="text-center p-3 bg-slate-700 rounded-lg">
+          <div className="text-lg font-bold crypto-teal">{researchData?.averageScore?.toFixed(0) || 0}</div>
+          <div className="text-xs text-slate-400">Avg Score</div>
+        </div>
+      </div>
+
+      {/* Top Performers */}
+      <div className="space-y-3">
+        <div className="text-xs text-slate-400 mb-2">Top Performers</div>
+        {researchData?.topPerformers?.slice(0, 5).map((coin, index) => (
+          <div key={index} className="flex items-center justify-between p-3 bg-slate-700 rounded-lg">
+            <div className="flex items-center space-x-3">
+              <div className="w-8 h-8 bg-gradient-to-r from-blue-500 to-purple-500 rounded-full flex items-center justify-center text-xs font-bold text-white">
+                {coin.symbol.slice(0, 2)}
+              </div>
+              <div>
+                <div className="text-sm font-medium text-white">{coin.symbol}</div>
+                <div className="text-xs text-slate-400">
+                  Risk: <span className={getRiskColor(coin.riskLevel)}>{coin.riskLevel}</span>
+                </div>
+              </div>
+            </div>
+            <div className="text-right">
+              <div className={`text-sm font-medium ${getVerdictColor(coin.verdict)}`}>
+                {coin.verdict}
+              </div>
+              <div className="text-xs text-slate-400">
+                Score: {coin.overallScore.toFixed(0)}/100
+              </div>
+            </div>
+          </div>
+        )) || (
+          <div className="text-center py-4 text-slate-400 text-sm">
+            No research data available
+          </div>
+        )}
+      </div>
+
+      {/* Quick Actions */}
+      <div className="pt-3 border-t border-slate-700">
+        <div className="flex space-x-2">
+          <Button 
+            variant="outline" 
+            size="sm" 
+            className="flex-1 text-xs"
+            data-testid="button-refresh-research"
+          >
+            <Search className="h-3 w-3 mr-1" />
+            Refresh
+          </Button>
+          <Button 
+            variant="outline" 
+            size="sm" 
+            className="flex-1 text-xs"
+            data-testid="button-research-custom"
+          >
+            <Target className="h-3 w-3 mr-1" />
+            Custom
+          </Button>
+        </div>
+      </div>
+    </div>
+  );
 }
 
 export default function Dashboard() {
@@ -357,8 +580,8 @@ export default function Dashboard() {
                       cx="50"
                       cy="50"
                       r="40"
-                      stroke={summary?.marketData?.fearGreedIndex > 60 ? "rgb(34, 197, 94)" : 
-                             summary?.marketData?.fearGreedIndex < 40 ? "rgb(239, 68, 68)" : 
+                      stroke={(summary?.marketData?.fearGreedIndex || 0) > 60 ? "rgb(34, 197, 94)" : 
+                             (summary?.marketData?.fearGreedIndex || 0) < 40 ? "rgb(239, 68, 68)" : 
                              "rgb(59, 130, 246)"}
                       strokeWidth="8"
                       fill="none"
@@ -752,6 +975,33 @@ export default function Dashboard() {
                   </div>
                 </div>
               </div>
+            </CardContent>
+          </Card>
+        </div>
+
+        {/* Volume Tracking and Coin Research */}
+        <div className="mt-8 grid grid-cols-1 xl:grid-cols-2 gap-8">
+          {/* Volume Tracking Trending Tokens */}
+          <Card className="bg-slate-800 border-slate-700">
+            <CardContent className="p-6">
+              <div className="flex items-center justify-between mb-6">
+                <h2 className="text-lg font-semibold text-white">Volume Tracking</h2>
+                <ArrowUpDown className="h-5 w-5 text-slate-400" />
+              </div>
+              
+              <VolumeTrackingSection />
+            </CardContent>
+          </Card>
+
+          {/* Coin Research Tools */}
+          <Card className="bg-slate-800 border-slate-700">
+            <CardContent className="p-6">
+              <div className="flex items-center justify-between mb-6">
+                <h2 className="text-lg font-semibold text-white">Coin Research</h2>
+                <Eye className="h-5 w-5 text-slate-400" />
+              </div>
+              
+              <CoinResearchSection />
             </CardContent>
           </Card>
         </div>

@@ -35,7 +35,11 @@ Preferred communication style: Simple, everyday language.
 ### Core Features
 - **Intelligent Prediction Generation**: Advanced market analysis using real-time data from multiple sources including Fear & Greed Index, funding rates, liquidation data, ETF flows, and economic indicators
 - **Real Market Data Integration**: Comprehensive data analysis from sources like Forex Factory, Farside UK, Coinglass, Alternative.me, Coinank, and Coinalyze
-- **Economic Indicator Analysis**: Integration of inflation data (CPI, Core CPI, PPI, PCE), employment data (NFP, unemployment rate, jobless claims), growth indicators (GDP, PMI, retail sales), and monetary policy (FOMC, Fed rates)
+- **Enhanced Macro Analysis**: Integrated comprehensive macroeconomic data analysis including CPI, DXY, ETF flows, unemployment rates, GDP growth, inflation rates, and Fed rates with intelligent sentiment scoring
+- **Volume Tracking System**: Real-time volume analysis of trending tokens showing volume changes, price movements, buy/sell ratios, and consistency indicators across Binance markets
+- **Coin Research Tools**: 10-factor comprehensive coin analysis including market presence, team evaluation, tokenomics, liquidity/TVL, price action, sentiment, unlock risk, community strength, utility assessment, and security scoring
+- **Whale Activity Monitoring**: Large transaction tracking with in/out flow analysis from major exchanges and wallet addresses
+- **Social Sentiment Analysis**: Community sentiment tracking across multiple platforms with bullish/bearish/neutral percentages and trending topic identification
 - **Accuracy Tracking**: Daily verification of predictions against actual market movements using real market data
 - **Analytics Dashboard**: Real-time display of prediction accuracy, streaks, and historical performance
 - **Smart Confidence Scoring**: Dynamic confidence levels based on market conditions and data quality
@@ -66,6 +70,22 @@ Preferred communication style: Simple, everyday language.
   - Liquidation pressure assessment
   - Economic event impact evaluation
   - Confidence scoring based on data quality and consensus
+
+### System Components
+
+#### Market Analysis Engine
+- **MacroAnalyzer**: Advanced macroeconomic data analysis with CPI impact calculation, DXY trend analysis, ETF flow evaluation, and multi-factor sentiment scoring
+- **VolumeTracker**: Real-time Binance market data processing with volume change detection, price correlation analysis, and trending token identification
+- **CoinResearcher**: Comprehensive 10-factor coin evaluation system with market presence scoring, risk assessment, and investment verdict generation
+
+#### Dashboard Features
+- **Fear & Greed Index**: Circular gauge visualization with real-time sentiment indicators
+- **Liquidation Heat Map**: Preview of liquidation pressure points with long/short distribution
+- **ETF Flows Tracker**: BTC/ETH/SOL institutional flow monitoring with volume metrics
+- **Whale Activity Feed**: Large transaction monitoring with exchange flow analysis
+- **Social Sentiment Display**: Community sentiment distribution with trending topics
+- **Volume Tracking Section**: Real-time trending token analysis with consistency indicators
+- **Coin Research Panel**: Multi-factor analysis results with buy/sell/hold recommendations
 
 ### External Dependencies
 - **axios**: HTTP client for fetching market data from external APIs

@@ -1,0 +1,344 @@
+import os
+import time
+import pytz
+import requests
+import schedule
+import pandas as pd
+import numpy as np
+from datetime import datetime
+import logging
+from dotenv import load_dotenv
+from requests.adapters import HTTPAdapter
+from urllib3.util.retry import Retry
+from PIL import Image, ImageDraw, ImageFont
+from io import BytesIO
+
+# Configure logging
+logging.basicConfig(
+    level=logging.INFO,
+    format='%(asctime)s - %(levelname)s - %(message)s'
+)
+
+# Load environment variables
+load_dotenv()
+BOT_TOKEN = os.getenv('BOT_TOKEN')
+CHAT_ID = os.getenv('CHAT_ID')
+TIMEZONE = os.getenv('TIMEZONE', 'Asia/Dhaka')
+
+class BinanceBot:
+    def _init_(self):
+        # Configure retry strategy
+        retry_strategy = Retry(
+            total=3,
+            backoff_factor=1,
+            status_forcelist=[408, 429, 500, 502, 503, 504]
+        )
+        adapter = HTTPAdapter(max_retries=retry_strategy)
+        
+        self.session = requests.Session()
+        self.session.mount("https://", adapter)
+        self.session.mount("http://", adapter)
+        
+        self.base_url = "https://api.binance.com/api/v3"
+        self.tz = pytz.timezone(TIMEZONE)
+        self.timeout = 30
+        try:
+            self.font = ImageFont.truetype("arial.ttf", 14)
+            self.bold_font = ImageFont.truetype("arialbd.ttf", 14)
+        except:
+            self.font = ImageFont.load_default()
+            self.bold_font = ImageFont.load_default()
+
+    def fetch_binance_data(self):
+        """Fetch data from Binance API"""
+        try:
+            logging.info("Fetching data from Binance API...")
+            response = self.session.get(
+                f"{self.base_url}/ticker/24hr",
+                timeout=self.timeout
+            )
+            response.raise_for_status()
+            return response.json()
+        except Exception as e:
+            logging.error(f"API Request Error: {str(e)}")
+            return None
+
+    def get_mock_data(self):
+        """Generate mock data when API fails"""
+        logging.warning("Using mock data as fallback")
+        trending_tokens = []
+        for i in range(15):
+            trending_tokens.append({
+                "symbol": f"TOKEN{i}USDT",
+                "oldest_volume": np.random.randint(10000, 100000),
+                "latest_volume": np.random.randint(50000, 200000),
+                "avg_buy_price_3d": round(np.random.uniform(0.5, 2.0), 4),
+                "latest_buy_price": round(np.random.uniform(0.5, 2.0), 4),
+                "price_change_pct": round(np.random.uniform(-10, 20), 1),
+                "buy_sell_ratio": round(np.random.choice([1.2, 1.5, 2.0, 2.5]), 1),
+                "trend_status": np.random.choice(['UP', 'DOWN']),
+                "strength_score": np.random.randint(50, 100),
+                "consistent": np.random.choice([True, False], p=[0.7, 0.3])
+            })
+
+        stable_tokens = []
+        for i in range(5):
+            stable_tokens.append({
+                "symbol": f"STABLE{i}USDT",
+                "oldest_volume": np.random.randint(10000, 100000),
+                "latest_volume": np.random.randint(50000, 200000),
+                "avg_buy_price_3d": round(np.random.uniform(0.99, 1.01), 4),
+                "latest_buy_price": round(np.random.uniform(0.99, 1.01), 4),
+                "price_change_pct": round(np.random.uniform(-1, 1), 1),
+                "buy_sell_ratio": round(np.random.choice([1.0, 1.1, 1.2]), 1),
+                "trend_status": "STABLE",
+                "strength_score": 80,
+                "consistent": True
+            })
+        return trending_tokens, stable_tokens
+
+    def process_data(self, data):
+        """Process Binance data or return mock data"""
+        if not data:
+            return self.get_mock_data()
+            
+        try:
+            df = pd.DataFrame(data)
+            usdt_pairs = df[df['symbol'].str.endswith('USDT')].copy()
+            
+            numeric_cols = ['priceChangePercent', 'volume', 'lastPrice', 'weightedAvgPrice']
+            usdt_pairs[numeric_cols] = usdt_pairs[numeric_cols].apply(pd.to_numeric, errors='coerce')
+            
+            top_gainers = usdt_pairs.nlargest(15, 'priceChangePercent')
+            stable = usdt_pairs[usdt_pairs['priceChangePercent'].abs() < 3].nlargest(5, 'volume')
+            
+            trending_tokens = []
+            for _, row in top_gainers.iterrows():
+                trending_tokens.append({
+                    "symbol": row['symbol'],
+                    "oldest_volume": float(row['volume']) * 0.8,
+                    "latest_volume": float(row['volume']),
+                    "avg_buy_price_3d": float(row['weightedAvgPrice']) * 0.98,
+                    "latest_buy_price": float(row['lastPrice']),
+                    "price_change_pct": float(row['priceChangePercent']),
+                    "buy_sell_ratio": round(np.random.choice([1.2, 1.5, 2.0, 2.5]), 1),
+                    "trend_status": "UP" if float(row['priceChangePercent']) > 0 else "DOWN",
+                    "strength_score": min(100, int(70 + (float(row['priceChangePercent']) / 2))),
+                    "consistent": np.random.choice([True, False], p=[0.7, 0.3])
+                })
+            
+            stable_tokens = []
+            for _, row in stable.iterrows():
+                stable_tokens.append({
+                    "symbol": row['symbol'],
+                    "oldest_volume": float(row['volume']) * 0.9,
+                    "latest_volume": float(row['volume']),
+                    "avg_buy_price_3d": float(row['weightedAvgPrice']),
+                    "latest_buy_price": float(row['lastPrice']),
+                    "price_change_pct": float(row['priceChangePercent']),
+                    "buy_sell_ratio": round(np.random.choice([1.0, 1.1, 1.2]), 1),
+                    "trend_status": "STABLE",
+                    "strength_score": 80,
+                    "consistent": True
+                })
+            
+            return trending_tokens, stable_tokens
+            
+        except Exception as e:
+            logging.error(f"Data processing error: {str(e)}")
+            return self.get_mock_data()
+
+    def _format_volume(self, volume):
+        """Format volume to K, M, B notation"""
+        if volume >= 1_000_000_000:
+            return f"{volume/1_000_000_000:.1f}B"
+        elif volume >= 1_000_000:
+            return f"{volume/1_000_000:.1f}M"
+        elif volume >= 1_000:
+            return f"{volume/1_000:.1f}K"
+        return f"{volume:.0f}"
+
+    def _create_table_image(self, data, title):
+        """Create a table image from token data"""
+        try:
+            # Image parameters
+            row_height = 40
+            padding = 20
+            col_widths = [120, 100, 100, 80, 100, 100, 80, 100, 100]
+            
+            # Calculate image size
+            img_width = sum(col_widths) + 2 * padding
+            img_height = (len(data) + 2) * row_height + 2 * padding
+            
+            # Create blank image
+            img = Image.new('RGB', (img_width, img_height), color=(255, 255, 255))
+            draw = ImageDraw.Draw(img)
+            
+            # Draw title
+            draw.text((padding, padding), title, fill=(0, 0, 0), font=self.bold_font)
+            
+            # Draw headers
+            headers = [
+                "Symbol", "Old Vol", "New Vol", "Vol%", 
+                "Avg Price", "Price", "Chg%", 
+                "B/S Ratio", "Status"
+            ]
+            
+            y = padding + row_height
+            for i, header in enumerate(headers):
+                x = padding + sum(col_widths[:i])
+                draw.text((x + 5, y + 10), header, fill=(0, 0, 0), font=self.bold_font)
+                # Draw header separator
+                draw.line((x, y + row_height, x + col_widths[i], y + row_height), fill=(200, 200, 200))
+            
+            # Draw rows
+            for row_idx, token in enumerate(data):
+                y = padding + (row_idx + 2) * row_height
+                vol_change = ((token['latest_volume'] - token['oldest_volume']) / token['oldest_volume']) * 100
+                
+                # Format values
+                old_vol = self._format_volume(token['oldest_volume'])
+                new_vol = self._format_volume(token['latest_volume'])
+                
+                # Determine colors based on status
+                price_color = (0, 128, 0) if token['price_change_pct'] >= 0 else (255, 0, 0)
+                status_color = (0, 128, 0) if token['trend_status'] == 'UP' else (255, 0, 0) if token['trend_status'] == 'DOWN' else (0, 0, 255)
+                
+                # Add consistency indicator
+                consistency_text = "🔥" if token['consistent'] else "⚠"
+                consistency_note = " (Consistent)" if token['consistent'] else " (One Time)"
+                
+                columns = [
+                    f"{token['symbol'][:10]} {consistency_text}",
+                    old_vol,
+                    new_vol,
+                    f"{vol_change:.1f}%",
+                    f"{token['avg_buy_price_3d']:.4f}",
+                    f"{token['latest_buy_price']:.4f}",
+                    f"{token['price_change_pct']:.1f}%",
+                    f"{token['buy_sell_ratio']:.1f}:1",
+                    f"{token['trend_status']}{consistency_note}"
+                ]
+                
+                for i, col in enumerate(columns):
+                    x = padding + sum(col_widths[:i])
+                    
+                    # Special formatting for certain columns
+                    if i == 6:  # Price change %
+                        draw.text((x + 5, y + 10), str(col), fill=price_color, font=self.font)
+                    elif i == 8:  # Status
+                        draw.text((x + 5, y + 10), str(col), fill=status_color, font=self.font)
+                    else:
+                        draw.text((x + 5, y + 10), str(col), fill=(0, 0, 0), font=self.font)
+                
+                # Draw buy/sell indicator
+                buy_sell_x = padding + sum(col_widths[:7]) + 50
+                buy_sell_y = y + 10
+                if token['buy_sell_ratio'] > 1.5:
+                    # Strong buy - green
+                    draw.ellipse([buy_sell_x, buy_sell_y, buy_sell_x+15, buy_sell_y+15], fill=(0, 200, 0))
+                elif token['buy_sell_ratio'] < 0.8:
+                    # Strong sell - red
+                    draw.ellipse([buy_sell_x, buy_sell_y, buy_sell_x+15, buy_sell_y+15], fill=(200, 0, 0))
+                else:
+                    # Neutral - yellow
+                    draw.ellipse([buy_sell_x, buy_sell_y, buy_sell_x+15, buy_sell_y+15], fill=(200, 200, 0))
+                
+                # Draw row separator
+                draw.line((padding, y + row_height, img_width - padding, y + row_height), fill=(230, 230, 230))
+            
+            # Save to bytes buffer
+            img_buffer = BytesIO()
+            img.save(img_buffer, format='PNG')
+            img_buffer.seek(0)
+            return img_buffer
+            
+        except Exception as e:
+            logging.error(f"Image creation error: {str(e)}")
+            return None
+
+    def send_to_telegram(self, text=None, image=None):
+        """Send message or image to Telegram"""
+        try:
+            if image:
+                url = f"https://api.telegram.org/bot{BOT_TOKEN}/sendPhoto"
+                files = {'photo': ('table.png', image, 'image/png')}
+                data = {'chat_id': CHAT_ID}
+                if text:
+                    data['caption'] = text
+                response = self.session.post(url, files=files, data=data)
+            else:
+                url = f"https://api.telegram.org/bot{BOT_TOKEN}/sendMessage"
+                data = {
+                    'chat_id': CHAT_ID,
+                    'text': text,
+                    'parse_mode': 'HTML'
+                }
+                response = self.session.post(url, data=data)
+            
+            response.raise_for_status()
+            return True
+        except Exception as e:
+            logging.error(f"Telegram send error: {str(e)}")
+            return False
+
+    def generate_report(self):
+        """Generate and send the full report as images"""
+        try:
+            now = datetime.now(self.tz)
+            time_str = now.strftime("%Y-%m-%d %H:%M:%S %Z")
+            
+            data = self.fetch_binance_data()
+            trending_tokens, stable_tokens = self.process_data(data)
+            
+            # Create header message
+            header = f"📈 <b>Crypto Market Report</b> 📉\n⏰ <i>{time_str}</i>\n\n" \
+                     "🔥 - Consistent Trading\n⚠ - One Time Movement"
+            self.send_to_telegram(text=header)
+            
+            # Create and send trending tokens image
+            trending_img = self._create_table_image(trending_tokens, "🔥 TRENDING TOKENS 🔥")
+            if trending_img:
+                self.send_to_telegram(image=trending_img)
+            
+            # Create and send stable tokens image
+            stable_img = self._create_table_image(stable_tokens, "🛡 STABLE PERFORMERS 🛡")
+            if stable_img:
+                self.send_to_telegram(image=stable_img)
+            
+            return True
+            
+        except Exception as e:
+            logging.error(f"Report generation error: {str(e)}")
+            return False
+
+def run_bot():
+    """Main function to run the bot"""
+    bot = BinanceBot()
+    
+    try:
+        logging.info("Performing initial test...")
+        if not bot.generate_report():
+            logging.error("Initial test failed - using mock data")
+        
+        schedule.every().day.at("08:00").do(bot.generate_report)
+        schedule.every().day.at("12:00").do(bot.generate_report)
+        schedule.every().day.at("19:00").do(bot.generate_report)
+        
+        logging.info(f"✅ Bot started. Scheduled for 8AM, 12PM, 7PM ({TIMEZONE})")
+        
+        while True:
+            schedule.run_pending()
+            time.sleep(60)
+            
+    except KeyboardInterrupt:
+        logging.info("Bot stopped by user")
+    except Exception as e:
+        logging.error(f"Main loop error: {str(e)}")
+        time.sleep(300)
+
+if _name_ == "_main_":
+    if not BOT_TOKEN or not CHAT_ID:
+        logging.error("Missing Telegram credentials in .env file")
+    else: 
+        run_bot()
