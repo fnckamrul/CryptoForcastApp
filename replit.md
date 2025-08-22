@@ -33,11 +33,13 @@ Preferred communication style: Simple, everyday language.
 - **Production Storage**: PostgreSQL with connection pooling
 
 ### Core Features
-- **Prediction Generation**: Automated daily and monthly crypto market predictions with confidence scores
-- **Accuracy Tracking**: Daily verification of predictions against actual market movements
+- **Intelligent Prediction Generation**: Advanced market analysis using real-time data from multiple sources including Fear & Greed Index, funding rates, liquidation data, ETF flows, and economic indicators
+- **Real Market Data Integration**: Comprehensive data analysis from sources like Forex Factory, Farside UK, Coinglass, Alternative.me, Coinank, and Coinalyze
+- **Economic Indicator Analysis**: Integration of inflation data (CPI, Core CPI, PPI, PCE), employment data (NFP, unemployment rate, jobless claims), growth indicators (GDP, PMI, retail sales), and monetary policy (FOMC, Fed rates)
+- **Accuracy Tracking**: Daily verification of predictions against actual market movements using real market data
 - **Analytics Dashboard**: Real-time display of prediction accuracy, streaks, and historical performance
-- **Scheduler System**: Background tasks for generating predictions and checking accuracy
-- **Activity Logging**: Comprehensive logging of all system activities
+- **Smart Confidence Scoring**: Dynamic confidence levels based on market conditions and data quality
+- **Activity Logging**: Comprehensive logging of all system activities including market data sources used
 
 ### Database Schema
 - **predictions**: Stores daily market predictions with direction, reason, and confidence
@@ -45,7 +47,28 @@ Preferred communication style: Simple, everyday language.
 - **monthly_reports**: Aggregated monthly statistics including accuracy percentages and streaks
 - **activity_logs**: System activity tracking for monitoring and debugging
 
+### Market Data Analysis System
+- **Data Sources**: Integration with multiple real-time market data providers
+  - Fear & Greed Index for market sentiment analysis
+  - Funding rates from major exchanges (BTC/ETH)
+  - Liquidation data and heat maps from Coinglass
+  - ETF flows from Farside UK for institutional sentiment
+  - Economic calendar events from Forex Factory
+  - Long/short ratios and funding data from Coinank and Coinalyze
+- **Economic Indicators**: Comprehensive macroeconomic data analysis
+  - Inflation metrics: CPI, Core CPI, PPI, PCE Price Index
+  - Employment data: NFP, unemployment rate, jobless claims, JOLTS, ADP
+  - Growth indicators: GDP, PMI, durable goods, retail sales, industrial production
+  - Monetary policy: FOMC statements, Fed rates, meeting minutes
+- **Prediction Algorithm**: Multi-factor analysis combining:
+  - Market sentiment scoring (Fear & Greed, funding rates)
+  - Institutional flow analysis (ETF inflows/outflows)
+  - Liquidation pressure assessment
+  - Economic event impact evaluation
+  - Confidence scoring based on data quality and consensus
+
 ### External Dependencies
+- **axios**: HTTP client for fetching market data from external APIs
 - **@neondatabase/serverless**: PostgreSQL connection driver for serverless environments
 - **@radix-ui/react-***: Component primitives for accessible UI components
 - **@tanstack/react-query**: Server state management and caching
