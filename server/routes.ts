@@ -1,0 +1,183 @@
+import type { Express } from "express";
+import { createServer, type Server } from "http";
+import { storage } from "./storage";
+import { 
+  insertPredictionSchema,
+  insertAccuracyRecordSchema,
+  insertActivityLogSchema 
+} from "@shared/schema";
+import { 
+  generateMonthlyPredictions,
+  generateDailyPrediction,
+  checkDailyAccuracy,
+  generateMonthlyReport
+} from "./scheduler";
+
+export async function registerRoutes(app: Express): Promise<Server> {
+  
+  // Get today's prediction
+  app.get("/api/prediction/today", async (req, res) => {
+    try {
+      const today = new Date().toISOString().split('T')[0];
+      let prediction = await storage.getPrediction(today);
+      
+      // If no prediction exists for today, generate one
+      if (!prediction) {
+        await generateDailyPrediction(today);
+        prediction = await storage.getPrediction(today);
+      }
+      
+      res.json(prediction);
+    } catch (error) {
+      res.status(500).json({ message: "Failed to get today's prediction" });
+    }
+  });
+  
+  // Get monthly predictions
+  app.get("/api/predictions/:month", async (req, res) => {
+    try {
+      const { month } = req.params; // Format: YYYY-MM
+      const predictions = await storage.getPredictionsByMonth(month);
+      res.json(predictions);
+    } catch (error) {
+      res.status(500).json({ message: "Failed to get monthly predictions" });
+    }
+  });
+  
+  // Generate monthly predictions
+  app.post("/api/predictions/generate-monthly", async (req, res) => {
+    try {
+      await generateMonthlyPredictions();
+      res.json({ message: "Monthly predictions generated successfully" });
+    } catch (error) {
+      res.status(500).json({ message: "Failed to generate monthly predictions" });
+    }
+  });
+  
+  // Send daily alert (get today's prediction)
+  app.post("/api/predictions/daily-alert", async (req, res) => {
+    try {
+      const today = new Date().toISOString().split('T')[0];
+      await generateDailyPrediction(today);
+      const prediction = await storage.getPrediction(today);
+      
+      // Log activity
+      await storage.createActivityLog({
+        type: "prediction",
+        description: `Daily alert sent for ${today}: ${prediction?.direction} signal`,
+      });
+      
+      res.json({ message: "Daily alert sent", prediction });
+    } catch (error) {
+      res.status(500).json({ message: "Failed to send daily alert" });
+    }
+  });
+  
+  // Check accuracy for yesterday
+  app.post("/api/accuracy/check", async (req, res) => {
+    try {
+      const yesterday = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString().split('T')[0];
+      await checkDailyAccuracy(yesterday);
+      const record = await storage.getAccuracyRecord(yesterday);
+      res.json({ message: "Accuracy check completed", record });
+    } catch (error) {
+      res.status(500).json({ message: "Failed to check accuracy" });
+    }
+  });
+  
+  // Get recent accuracy records
+  app.get("/api/accuracy/recent/:limit", async (req, res) => {
+    try {
+      const limit = parseInt(req.params.limit) || 7;
+      const records = await storage.getRecentAccuracyRecords(limit);
+      res.json(records);
+    } catch (error) {
+      res.status(500).json({ message: "Failed to get accuracy records" });
+    }
+  });
+  
+  // Get monthly report
+  app.get("/api/report/:month", async (req, res) => {
+    try {
+      const { month } = req.params; // Format: YYYY-MM
+      let report = await storage.getMonthlyReport(month);
+      
+      // If no report exists, generate one
+      if (!report) {
+        await generateMonthlyReport();
+        report = await storage.getMonthlyReport(month);
+      }
+      
+      res.json(report);
+    } catch (error) {
+      res.status(500).json({ message: "Failed to get monthly report" });
+    }
+  });
+  
+  // Generate monthly report
+  app.post("/api/report/generate", async (req, res) => {
+    try {
+      await generateMonthlyReport();
+      const month = new Date().toISOString().slice(0, 7);
+      const report = await storage.getMonthlyReport(month);
+      res.json({ message: "Monthly report generated", report });
+    } catch (error) {
+      res.status(500).json({ message: "Failed to generate monthly report" });
+    }
+  });
+  
+  // Get recent activity logs
+  app.get("/api/activity/recent/:limit", async (req, res) => {
+    try {
+      const limit = parseInt(req.params.limit) || 10;
+      const logs = await storage.getRecentActivityLogs(limit);
+      res.json(logs);
+    } catch (error) {
+      res.status(500).json({ message: "Failed to get activity logs" });
+    }
+  });
+  
+  // Dashboard summary data
+  app.get("/api/dashboard/summary", async (req, res) => {
+    try {
+      const today = new Date().toISOString().split('T')[0];
+      const currentMonth = new Date().toISOString().slice(0, 7);
+      
+      // Get today's prediction
+      let todayPrediction = await storage.getPrediction(today);
+      if (!todayPrediction) {
+        await generateDailyPrediction(today);
+        todayPrediction = await storage.getPrediction(today);
+      }
+      
+      // Get monthly predictions
+      const monthlyPredictions = await storage.getPredictionsByMonth(currentMonth);
+      
+      // Get monthly report
+      let monthlyReport = await storage.getMonthlyReport(currentMonth);
+      if (!monthlyReport) {
+        await generateMonthlyReport();
+        monthlyReport = await storage.getMonthlyReport(currentMonth);
+      }
+      
+      // Get recent accuracy records
+      const recentAccuracy = await storage.getRecentAccuracyRecords(7);
+      
+      // Get recent activity
+      const recentActivity = await storage.getRecentActivityLogs(5);
+      
+      res.json({
+        todayPrediction,
+        monthlyPredictions,
+        monthlyReport,
+        recentAccuracy,
+        recentActivity,
+      });
+    } catch (error) {
+      res.status(500).json({ message: "Failed to get dashboard summary" });
+    }
+  });
+
+  const httpServer = createServer(app);
+  return httpServer;
+}

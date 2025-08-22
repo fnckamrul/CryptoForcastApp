@@ -1,0 +1,602 @@
+import { useQuery, useMutation } from "@tanstack/react-query";
+import { queryClient, apiRequest } from "@/lib/queryClient";
+import { Card, CardContent } from "@/components/ui/card";
+import { Button } from "@/components/ui/button";
+import { useToast } from "@/hooks/use-toast";
+import { 
+  CalendarDays, 
+  Bell, 
+  CheckCircle, 
+  BarChart3, 
+  TrendingUp, 
+  TrendingDown,
+  LineChart,
+  Zap,
+  Flame,
+  Download
+} from "lucide-react";
+import { format, getYear, getMonth, getDaysInMonth } from "date-fns";
+
+interface Prediction {
+  id: string;
+  date: string;
+  direction: "UP" | "DOWN";
+  reason: string;
+  confidence: number;
+  createdAt: Date;
+}
+
+interface AccuracyRecord {
+  id: string;
+  date: string;
+  predictedDirection: "UP" | "DOWN";
+  actualDirection: "UP" | "DOWN";
+  isCorrect: boolean;
+  createdAt: Date;
+}
+
+interface MonthlyReport {
+  id: string;
+  month: string;
+  totalPredictions: number;
+  correctPredictions: number;
+  accuracy: number;
+  upAccuracy: number;
+  downAccuracy: number;
+  currentStreak: number;
+  bestStreak: number;
+  createdAt: Date;
+}
+
+interface ActivityLog {
+  id: string;
+  type: string;
+  description: string;
+  createdAt: Date;
+}
+
+interface DashboardSummary {
+  todayPrediction: Prediction;
+  monthlyPredictions: Prediction[];
+  monthlyReport: MonthlyReport;
+  recentAccuracy: AccuracyRecord[];
+  recentActivity: ActivityLog[];
+}
+
+export default function Dashboard() {
+  const { toast } = useToast();
+
+  const { data: summary, isLoading } = useQuery<DashboardSummary>({
+    queryKey: ["/api/dashboard/summary"],
+    refetchInterval: 30000, // Refresh every 30 seconds
+  });
+
+  const generateMonthlyMutation = useMutation({
+    mutationFn: () => apiRequest("POST", "/api/predictions/generate-monthly"),
+    onSuccess: () => {
+      toast({
+        title: "Success",
+        description: "Monthly predictions generated successfully",
+      });
+      queryClient.invalidateQueries({ queryKey: ["/api/dashboard/summary"] });
+    },
+    onError: () => {
+      toast({
+        title: "Error",
+        description: "Failed to generate monthly predictions",
+        variant: "destructive",
+      });
+    },
+  });
+
+  const dailyAlertMutation = useMutation({
+    mutationFn: () => apiRequest("POST", "/api/predictions/daily-alert"),
+    onSuccess: () => {
+      toast({
+        title: "Success",
+        description: "Daily alert sent successfully",
+      });
+      queryClient.invalidateQueries({ queryKey: ["/api/dashboard/summary"] });
+    },
+    onError: () => {
+      toast({
+        title: "Error",
+        description: "Failed to send daily alert",
+        variant: "destructive",
+      });
+    },
+  });
+
+  const checkAccuracyMutation = useMutation({
+    mutationFn: () => apiRequest("POST", "/api/accuracy/check"),
+    onSuccess: () => {
+      toast({
+        title: "Success",
+        description: "Accuracy check completed successfully",
+      });
+      queryClient.invalidateQueries({ queryKey: ["/api/dashboard/summary"] });
+    },
+    onError: () => {
+      toast({
+        title: "Error",
+        description: "Failed to check accuracy",
+        variant: "destructive",
+      });
+    },
+  });
+
+  const generateReportMutation = useMutation({
+    mutationFn: () => apiRequest("POST", "/api/report/generate"),
+    onSuccess: () => {
+      toast({
+        title: "Success",
+        description: "Monthly report generated successfully",
+      });
+      queryClient.invalidateQueries({ queryKey: ["/api/dashboard/summary"] });
+    },
+    onError: () => {
+      toast({
+        title: "Error",
+        description: "Failed to generate monthly report",
+        variant: "destructive",
+      });
+    },
+  });
+
+  if (isLoading) {
+    return (
+      <div className="min-h-screen bg-slate-900 flex items-center justify-center">
+        <div className="text-white">Loading...</div>
+      </div>
+    );
+  }
+
+  const currentDate = new Date();
+  const currentMonth = format(currentDate, "yyyy-MM");
+  const currentDay = format(currentDate, "yyyy-MM-dd");
+
+  // Generate calendar days for current month
+  const generateCalendarDays = () => {
+    const year = getYear(currentDate);
+    const month = getMonth(currentDate) + 1;
+    const daysInMonth = getDaysInMonth(currentDate);
+    const firstDay = new Date(year, month - 1, 1).getDay();
+    
+    const days = [];
+    
+    // Empty cells for days before month starts
+    for (let i = 0; i < firstDay; i++) {
+      days.push(null);
+    }
+    
+    // Days of the month
+    for (let day = 1; day <= daysInMonth; day++) {
+      const dateStr = `${currentMonth}-${day.toString().padStart(2, '0')}`;
+      const prediction = summary?.monthlyPredictions.find(p => p.date === dateStr);
+      const isToday = dateStr === currentDay;
+      const isPast = dateStr < currentDay;
+      
+      days.push({
+        day,
+        dateStr,
+        prediction,
+        isToday,
+        isPast,
+      });
+    }
+    
+    return days;
+  };
+
+  const calendarDays = generateCalendarDays();
+  const upPredictions = summary?.monthlyPredictions.filter(p => p.direction === "UP").length || 0;
+  const downPredictions = summary?.monthlyPredictions.filter(p => p.direction === "DOWN").length || 0;
+
+  return (
+    <div className="min-h-screen crypto-gradient">
+      {/* Header */}
+      <header className="bg-slate-800 border-b border-slate-700 sticky top-0 z-40">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+          <div className="flex items-center justify-between h-16">
+            <div className="flex items-center space-x-3">
+              <div className="w-10 h-10 bg-crypto-blue rounded-lg flex items-center justify-center">
+                <LineChart className="text-white text-lg" />
+              </div>
+              <div>
+                <h1 className="text-xl font-bold text-white">CryptoForecast</h1>
+                <p className="text-sm text-slate-400">AI Prediction Dashboard</p>
+              </div>
+            </div>
+            
+            <div className="hidden sm:flex items-center space-x-6">
+              <div className="text-center">
+                <div className="text-2xl font-bold signal-up" data-testid="text-monthly-accuracy">
+                  {summary?.monthlyReport?.accuracy || 0}%
+                </div>
+                <div className="text-xs text-slate-400">Monthly Accuracy</div>
+              </div>
+              <div className="text-center">
+                <div className="text-2xl font-bold crypto-teal" data-testid="text-daily-predictions">
+                  {summary?.monthlyPredictions?.length || 0}
+                </div>
+                <div className="text-xs text-slate-400">Daily Predictions</div>
+              </div>
+              <div className="flex items-center space-x-2">
+                <div className="w-3 h-3 bg-signal-up rounded-full animate-pulse"></div>
+                <span className="text-sm text-slate-300">Live</span>
+              </div>
+            </div>
+          </div>
+        </div>
+      </header>
+
+      {/* Main Content */}
+      <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
+        {/* Quick Actions */}
+        <div className="mb-8">
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
+            <Button
+              onClick={() => generateMonthlyMutation.mutate()}
+              disabled={generateMonthlyMutation.isPending}
+              className="bg-crypto-blue hover:bg-blue-600 transition-colors duration-200 rounded-lg p-4 flex flex-col items-center space-y-2 h-auto"
+              data-testid="button-generate-monthly"
+            >
+              <CalendarDays className="text-2xl" />
+              <span className="text-sm font-medium">Generate Monthly</span>
+            </Button>
+            <Button
+              onClick={() => dailyAlertMutation.mutate()}
+              disabled={dailyAlertMutation.isPending}
+              className="bg-crypto-teal hover:bg-teal-600 transition-colors duration-200 rounded-lg p-4 flex flex-col items-center space-y-2 h-auto"
+              data-testid="button-daily-alert"
+            >
+              <Bell className="text-2xl" />
+              <span className="text-sm font-medium">Daily Alert</span>
+            </Button>
+            <Button
+              onClick={() => checkAccuracyMutation.mutate()}
+              disabled={checkAccuracyMutation.isPending}
+              className="bg-amber-600 hover:bg-amber-700 transition-colors duration-200 rounded-lg p-4 flex flex-col items-center space-y-2 h-auto"
+              data-testid="button-check-accuracy"
+            >
+              <CheckCircle className="text-2xl" />
+              <span className="text-sm font-medium">Check Accuracy</span>
+            </Button>
+            <Button
+              onClick={() => generateReportMutation.mutate()}
+              disabled={generateReportMutation.isPending}
+              className="bg-purple-600 hover:bg-purple-700 transition-colors duration-200 rounded-lg p-4 flex flex-col items-center space-y-2 h-auto"
+              data-testid="button-generate-report"
+            >
+              <BarChart3 className="text-2xl" />
+              <span className="text-sm font-medium">Monthly Report</span>
+            </Button>
+          </div>
+        </div>
+
+        {/* Dashboard Grid */}
+        <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
+          {/* Today's Prediction */}
+          <div className="lg:col-span-1">
+            <Card className="bg-slate-800 border-slate-700">
+              <CardContent className="p-6">
+                <div className="flex items-center justify-between mb-6">
+                  <h2 className="text-lg font-semibold text-white">Today's Signal</h2>
+                  <div className="text-sm text-slate-400" data-testid="text-current-date">
+                    {format(currentDate, "MMM dd, yyyy")}
+                  </div>
+                </div>
+                
+                {summary?.todayPrediction && (
+                  <div className="text-center space-y-4">
+                    <div className={`w-24 h-24 mx-auto rounded-full flex items-center justify-center ${
+                      summary.todayPrediction.direction === "UP" ? "bg-signal-up" : "bg-signal-down"
+                    }`}>
+                      {summary.todayPrediction.direction === "UP" ? (
+                        <TrendingUp className="text-3xl text-white" />
+                      ) : (
+                        <TrendingDown className="text-3xl text-white" />
+                      )}
+                    </div>
+                    <div>
+                      <div className={`text-3xl font-bold mb-2 ${
+                        summary.todayPrediction.direction === "UP" ? "signal-up" : "signal-down"
+                      }`} data-testid="text-today-direction">
+                        {summary.todayPrediction.direction}
+                      </div>
+                      <div className="text-slate-300 text-sm leading-relaxed" data-testid="text-today-reason">
+                        {summary.todayPrediction.reason}
+                      </div>
+                    </div>
+                    <div className="pt-4 border-t border-slate-700">
+                      <div className="text-xs text-slate-400 mb-1">Confidence Level</div>
+                      <div className="w-full bg-slate-700 rounded-full h-2">
+                        <div 
+                          className={`h-2 rounded-full ${
+                            summary.todayPrediction.direction === "UP" ? "bg-signal-up" : "bg-signal-down"
+                          }`}
+                          style={{ width: `${summary.todayPrediction.confidence}%` }}
+                        ></div>
+                      </div>
+                      <div className="text-sm font-medium text-slate-300 mt-1" data-testid="text-confidence-percentage">
+                        {summary.todayPrediction.confidence}%
+                      </div>
+                    </div>
+                  </div>
+                )}
+              </CardContent>
+            </Card>
+          </div>
+
+          {/* Monthly Predictions Calendar */}
+          <div className="lg:col-span-2">
+            <Card className="bg-slate-800 border-slate-700">
+              <CardContent className="p-6">
+                <div className="flex items-center justify-between mb-6">
+                  <h2 className="text-lg font-semibold text-white">
+                    {format(currentDate, "MMMM yyyy")} Predictions
+                  </h2>
+                  <div className="flex items-center space-x-2">
+                    <div className="flex items-center space-x-1">
+                      <div className="w-3 h-3 bg-signal-up rounded-full"></div>
+                      <span className="text-xs text-slate-400">UP</span>
+                    </div>
+                    <div className="flex items-center space-x-1">
+                      <div className="w-3 h-3 bg-signal-down rounded-full"></div>
+                      <span className="text-xs text-slate-400">DOWN</span>
+                    </div>
+                  </div>
+                </div>
+                
+                {/* Calendar Header */}
+                <div className="grid grid-cols-7 gap-2 mb-4">
+                  {["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"].map(day => (
+                    <div key={day} className="text-center text-xs font-medium text-slate-400 py-2">
+                      {day}
+                    </div>
+                  ))}
+                </div>
+                
+                {/* Calendar Grid */}
+                <div className="grid grid-cols-7 gap-2" data-testid="calendar-grid">
+                  {calendarDays.map((dayData, index) => (
+                    <div key={index} className="relative group">
+                      {dayData ? (
+                        <>
+                          <div className={`w-10 h-10 rounded-lg flex items-center justify-center text-sm font-medium cursor-pointer hover:scale-105 transition-transform ${
+                            dayData.isToday 
+                              ? `ring-2 ring-crypto-blue ring-offset-2 ring-offset-slate-800 ${
+                                  dayData.prediction?.direction === "UP" ? "bg-signal-up" : 
+                                  dayData.prediction?.direction === "DOWN" ? "bg-signal-down" : "bg-slate-600"
+                                }`
+                              : dayData.prediction 
+                                ? dayData.prediction.direction === "UP" ? "bg-signal-up" : "bg-signal-down"
+                                : "bg-slate-600 text-slate-400"
+                          }`}>
+                            {dayData.day}
+                          </div>
+                          {dayData.prediction && (
+                            <div className="absolute bottom-12 left-1/2 transform -translate-x-1/2 bg-slate-700 text-xs px-2 py-1 rounded opacity-0 group-hover:opacity-100 transition-opacity whitespace-nowrap z-10">
+                              {dayData.prediction.reason.slice(0, 30)}...
+                            </div>
+                          )}
+                        </>
+                      ) : (
+                        <div className="w-10 h-10"></div>
+                      )}
+                    </div>
+                  ))}
+                </div>
+                
+                <div className="mt-4 pt-4 border-t border-slate-700">
+                  <div className="grid grid-cols-3 gap-4 text-center">
+                    <div>
+                      <div className="text-lg font-bold signal-up" data-testid="text-up-predictions">
+                        {upPredictions}
+                      </div>
+                      <div className="text-xs text-slate-400">UP Days</div>
+                    </div>
+                    <div>
+                      <div className="text-lg font-bold signal-down" data-testid="text-down-predictions">
+                        {downPredictions}
+                      </div>
+                      <div className="text-xs text-slate-400">DOWN Days</div>
+                    </div>
+                    <div>
+                      <div className="text-lg font-bold crypto-teal" data-testid="text-total-predictions">
+                        {upPredictions + downPredictions}
+                      </div>
+                      <div className="text-xs text-slate-400">Total</div>
+                    </div>
+                  </div>
+                </div>
+              </CardContent>
+            </Card>
+          </div>
+        </div>
+
+        {/* Accuracy and Reports Section */}
+        <div className="mt-8 grid grid-cols-1 md:grid-cols-2 gap-8">
+          {/* Accuracy Tracking */}
+          <Card className="bg-slate-800 border-slate-700">
+            <CardContent className="p-6">
+              <div className="flex items-center justify-between mb-6">
+                <h2 className="text-lg font-semibold text-white">Accuracy Tracking</h2>
+                <div className="text-sm text-slate-400">Last 7 Days</div>
+              </div>
+              
+              <div className="space-y-4" data-testid="accuracy-list">
+                {summary?.recentAccuracy.map((record) => (
+                  <div key={record.id} className="flex items-center justify-between">
+                    <div className="flex items-center space-x-3">
+                      <div className="text-sm text-slate-300">
+                        {format(new Date(record.date), "MMM dd")}
+                      </div>
+                      <div className="flex items-center space-x-2">
+                        <div className={`w-3 h-3 rounded-full ${
+                          record.predictedDirection === "UP" ? "bg-signal-up" : "bg-signal-down"
+                        }`}></div>
+                        <span className="text-xs text-slate-400">{record.predictedDirection}</span>
+                      </div>
+                    </div>
+                    <div className="flex items-center space-x-2">
+                      {record.isCorrect ? (
+                        <>
+                          <CheckCircle className="signal-up text-sm" />
+                          <span className="text-xs signal-up font-medium">Correct</span>
+                        </>
+                      ) : (
+                        <>
+                          <Zap className="signal-down text-sm" />
+                          <span className="text-xs signal-down font-medium">Wrong</span>
+                        </>
+                      )}
+                    </div>
+                  </div>
+                ))}
+              </div>
+              
+              <div className="mt-6 pt-4 border-t border-slate-700">
+                <div className="grid grid-cols-2 gap-4 text-center">
+                  <div>
+                    <div className="text-2xl font-bold signal-up" data-testid="text-correct-predictions">
+                      {summary?.recentAccuracy.filter(r => r.isCorrect).length || 0}
+                    </div>
+                    <div className="text-xs text-slate-400">Correct</div>
+                  </div>
+                  <div>
+                    <div className="text-2xl font-bold signal-down" data-testid="text-wrong-predictions">
+                      {summary?.recentAccuracy.filter(r => !r.isCorrect).length || 0}
+                    </div>
+                    <div className="text-xs text-slate-400">Wrong</div>
+                  </div>
+                </div>
+              </div>
+            </CardContent>
+          </Card>
+
+          {/* Monthly Report */}
+          <Card className="bg-slate-800 border-slate-700">
+            <CardContent className="p-6">
+              <div className="flex items-center justify-between mb-6">
+                <h2 className="text-lg font-semibold text-white">Monthly Report</h2>
+                <div className="text-sm text-slate-400">
+                  {format(currentDate, "MMMM yyyy")}
+                </div>
+              </div>
+              
+              <div className="space-y-6">
+                <div className="text-center">
+                  <div className="text-4xl font-bold crypto-teal mb-2" data-testid="text-overall-accuracy">
+                    {summary?.monthlyReport?.accuracy || 0}%
+                  </div>
+                  <div className="text-sm text-slate-400">Overall Accuracy</div>
+                  <div className="w-full bg-slate-700 rounded-full h-3 mt-3">
+                    <div 
+                      className="bg-crypto-teal h-3 rounded-full" 
+                      style={{ width: `${summary?.monthlyReport?.accuracy || 0}%` }}
+                    ></div>
+                  </div>
+                </div>
+                
+                <div className="grid grid-cols-2 gap-4">
+                  <div className="bg-slate-700 rounded-lg p-4 text-center">
+                    <div className="text-xl font-bold signal-up" data-testid="text-up-accuracy">
+                      {summary?.monthlyReport?.upAccuracy || 0}%
+                    </div>
+                    <div className="text-xs text-slate-400">UP Accuracy</div>
+                  </div>
+                  <div className="bg-slate-700 rounded-lg p-4 text-center">
+                    <div className="text-xl font-bold signal-down" data-testid="text-down-accuracy">
+                      {summary?.monthlyReport?.downAccuracy || 0}%
+                    </div>
+                    <div className="text-xs text-slate-400">DOWN Accuracy</div>
+                  </div>
+                </div>
+                
+                <div className="bg-gradient-to-r from-crypto-blue to-crypto-teal rounded-lg p-4">
+                  <div className="flex items-center justify-between">
+                    <div>
+                      <div className="text-lg font-bold text-white" data-testid="text-current-streak">
+                        {summary?.monthlyReport?.currentStreak || 0}
+                      </div>
+                      <div className="text-xs text-blue-200">Current Streak</div>
+                    </div>
+                    <div>
+                      <div className="text-lg font-bold text-white" data-testid="text-best-streak">
+                        {summary?.monthlyReport?.bestStreak || 0}
+                      </div>
+                      <div className="text-xs text-blue-200">Best Streak</div>
+                    </div>
+                    <Flame className="text-2xl text-orange-400" />
+                  </div>
+                </div>
+                
+                <div className="text-center">
+                  <Button 
+                    className="bg-purple-600 hover:bg-purple-700 transition-colors duration-200 px-4 py-2 rounded-lg text-sm font-medium"
+                    data-testid="button-export-report"
+                  >
+                    <Download className="mr-2 h-4 w-4" />
+                    Export Report
+                  </Button>
+                </div>
+              </div>
+            </CardContent>
+          </Card>
+        </div>
+
+        {/* Recent Activity */}
+        <div className="mt-8">
+          <Card className="bg-slate-800 border-slate-700">
+            <CardContent className="p-6">
+              <h2 className="text-lg font-semibold text-white mb-6">Recent Activity</h2>
+              
+              <div className="space-y-4" data-testid="activity-feed">
+                {summary?.recentActivity.map((activity) => (
+                  <div key={activity.id} className="flex items-center space-x-4 p-3 bg-slate-700 rounded-lg">
+                    <div className={`w-2 h-2 rounded-full ${
+                      activity.type === "prediction" ? "bg-crypto-teal" :
+                      activity.type === "accuracy_check" ? "bg-signal-up" :
+                      "bg-crypto-blue"
+                    }`}></div>
+                    <div className="flex-1">
+                      <div className="text-sm text-white">{activity.description}</div>
+                    </div>
+                    <div className="text-xs text-slate-400">
+                      {format(new Date(activity.createdAt), "MMM dd, HH:mm")}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </CardContent>
+          </Card>
+        </div>
+      </main>
+
+      {/* Mobile Stats Bar */}
+      <div className="sm:hidden fixed bottom-0 left-0 right-0 bg-slate-800 border-t border-slate-700 px-4 py-3">
+        <div className="flex justify-around text-center">
+          <div>
+            <div className="text-lg font-bold signal-up" data-testid="text-mobile-accuracy">
+              {summary?.monthlyReport?.accuracy || 0}%
+            </div>
+            <div className="text-xs text-slate-400">Accuracy</div>
+          </div>
+          <div>
+            <div className="text-lg font-bold crypto-teal" data-testid="text-mobile-predictions">
+              {summary?.monthlyPredictions?.length || 0}
+            </div>
+            <div className="text-xs text-slate-400">Predictions</div>
+          </div>
+          <div>
+            <div className="text-lg font-bold text-amber-400" data-testid="text-mobile-streak">
+              {summary?.monthlyReport?.currentStreak || 0}
+            </div>
+            <div className="text-xs text-slate-400">Streak</div>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
