@@ -560,40 +560,79 @@ export default function Dashboard() {
         <div className="mb-8 grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
           {/* Fear & Greed Index */}
           <Card className="bg-slate-800 border-slate-700">
-            <CardContent className="p-2">
-              <div className="flex items-center justify-between mb-2 px-4 pt-4">
+            <CardContent className="p-6">
+              <div className="flex items-center justify-between mb-4">
                 <h3 className="text-sm font-medium text-slate-300">Fear & Greed Index</h3>
                 <Gauge className="h-4 w-4 text-slate-400" />
               </div>
-              <div className="w-full h-48" data-testid="fear-greed-iframe">
-                <iframe
-                  src="https://alternative.me/crypto/fear-and-greed-index/widget/?background_color=1e293b&text_color=ffffff"
-                  width="100%"
-                  height="100%"
-                  frameBorder="0"
-                  className="rounded-lg"
-                  title="Fear and Greed Index"
-                />
+              <div className="flex items-center justify-center">
+                <div className="relative w-32 h-32">
+                  <svg className="w-32 h-32 transform -rotate-90" viewBox="0 0 100 100">
+                    <circle
+                      cx="50"
+                      cy="50"
+                      r="40"
+                      stroke="rgb(51, 65, 85)"
+                      strokeWidth="8"
+                      fill="none"
+                    />
+                    <circle
+                      cx="50"
+                      cy="50"
+                      r="40"
+                      stroke={(summary?.marketData?.fearGreedIndex || 0) > 60 ? "rgb(34, 197, 94)" : 
+                             (summary?.marketData?.fearGreedIndex || 0) < 40 ? "rgb(239, 68, 68)" : 
+                             "rgb(59, 130, 246)"}
+                      strokeWidth="8"
+                      fill="none"
+                      strokeDasharray={`${(summary?.marketData?.fearGreedIndex || 0) * 2.51} 251.2`}
+                      strokeLinecap="round"
+                    />
+                  </svg>
+                  <div className="absolute inset-0 flex items-center justify-center">
+                    <div className="text-center">
+                      <div className="text-2xl font-bold text-white" data-testid="text-fear-greed-index">
+                        {summary?.marketData?.fearGreedIndex || 0}
+                      </div>
+                      <div className="text-xs text-slate-400">
+                        {(summary?.marketData?.fearGreedIndex || 0) > 60 ? 'Greed' : 
+                         (summary?.marketData?.fearGreedIndex || 0) < 40 ? 'Fear' : 'Neutral'}
+                      </div>
+                    </div>
+                  </div>
+                </div>
               </div>
             </CardContent>
           </Card>
 
-          {/* Liquidation Heat Map */}
+          {/* Liquidation Heat Map Preview */}
           <Card className="bg-slate-800 border-slate-700">
-            <CardContent className="p-2">
-              <div className="flex items-center justify-between mb-2 px-4 pt-4">
+            <CardContent className="p-6">
+              <div className="flex items-center justify-between mb-4">
                 <h3 className="text-sm font-medium text-slate-300">Liquidation Map</h3>
                 <Activity className="h-4 w-4 text-slate-400" />
               </div>
-              <div className="w-full h-48" data-testid="liquidation-map-iframe">
-                <iframe
-                  src="https://www.coinglass.com/en/LiquidationData"
-                  width="100%"
-                  height="100%"
-                  frameBorder="0"
-                  className="rounded-lg"
-                  title="Liquidation Heatmap"
-                />
+              <div className="space-y-2" data-testid="liquidation-map">
+                {summary?.marketData?.liquidationData?.heatMapData?.slice(0, 6).map((item, index) => (
+                  <div key={index} className="flex items-center justify-between">
+                    <div className="flex items-center space-x-2">
+                      <div className={`w-2 h-2 rounded-full ${
+                        item.type === 'long' ? 'bg-signal-up' : 'bg-signal-down'
+                      }`}></div>
+                      <span className="text-xs text-slate-300">${item.price.toLocaleString()}</span>
+                    </div>
+                    <span className="text-xs text-slate-400">${item.amount.toFixed(1)}M</span>
+                  </div>
+                )) || (
+                  <div className="text-center py-4 text-slate-400 text-sm">
+                    No liquidation data available
+                  </div>
+                )}
+              </div>
+              <div className="mt-4 pt-3 border-t border-slate-700">
+                <div className="text-xs text-slate-400 mb-1">24h Total</div>
+                <div className="text-lg font-bold crypto-teal" data-testid="text-total-liquidations">
+                  ${(summary?.marketData?.liquidationData?.total24h || 0).toFixed(1)}M</div>
               </div>
             </CardContent>
           </Card>
