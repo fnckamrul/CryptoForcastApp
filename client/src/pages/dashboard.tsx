@@ -1276,148 +1276,85 @@ function CoinResearchControls() {
   );
 }
 
-// Original Coin Research Section Component (keeping for compatibility)
-function CoinResearchSection() {
-  const { data: researchData, isLoading } = useQuery<ResearchSummary>({
-    queryKey: ['/api/coin-research'],
-    refetchInterval: 300000
-  });
-
-  if (isLoading) {
-    return <div className="text-center py-4 text-slate-400">Loading research data...</div>;
-  }
-
-  const getVerdictColor = (verdict: string) => {
-    switch (verdict) {
-      case 'BUY': return 'text-green-400';
-      case 'HOLD': return 'text-blue-400';
-      case 'SELL': return 'text-orange-400';
-      case 'AVOID': return 'text-red-400';
-      default: return 'text-slate-400';
-    }
-  };
-
-  const getRiskColor = (risk: string) => {
-    switch (risk) {
-      case 'LOW': return 'text-green-400';
-      case 'MEDIUM': return 'text-yellow-400';
-      case 'HIGH': return 'text-red-400';
-      default: return 'text-slate-400';
-    }
-  };
-
-  return (
-    <div className="space-y-4" data-testid="coin-research-results">
-      <div className="bg-slate-700 rounded-lg p-4">
-        <h3 className="text-sm font-medium text-slate-300 mb-4">Top Performers</h3>
-        <div className="space-y-3">
-          {researchData?.topPerformers?.slice(0, 5).map((coin, index) => (
-            <div key={index} className="flex items-center justify-between p-3 bg-slate-600 rounded-lg">
-              <div className="flex items-center space-x-3">
-                <div className="w-8 h-8 bg-gradient-to-r from-blue-500 to-purple-500 rounded-full flex items-center justify-center text-xs font-bold text-white">
-                  {coin.symbol.slice(0, 2)}
-                </div>
-                <div>
-                  <div className="text-sm font-medium text-white">{coin.symbol}</div>
-                  <div className="text-xs text-slate-400">
-                    Risk: <span className={getRiskColor(coin.riskLevel)}>{coin.riskLevel}</span>
-                  </div>
-                </div>
-              </div>
-              <div className="text-right">
-                <div className={`text-sm font-medium ${getVerdictColor(coin.verdict)}`}>
-                  {coin.verdict}
-                </div>
-                <div className="text-xs text-slate-400">
-                  Score: {coin.overallScore.toFixed(0)}/100
-                </div>
-              </div>
-            </div>
-          )) || (
-            <div className="text-center py-4 text-slate-400 text-sm">
-              No research data available
-            </div>
-          )}
-        </div>
-      </div>
-
-      <div className="bg-slate-700 rounded-lg p-4">
-        <h3 className="text-sm font-medium text-slate-300 mb-4">Research Message Cards</h3>
-        <div className="space-y-3">
-          {researchData?.topPerformers?.slice(0, 3).map((coin, index) => (
-            <div key={index} className="p-3 bg-slate-600 rounded-lg border-l-4 border-crypto-blue">
-              <div className="flex items-center justify-between mb-2">
-                <div className="text-sm font-medium text-white">{coin.symbol}</div>
-                <div className={`text-xs px-2 py-1 rounded ${getVerdictColor(coin.verdict)} bg-slate-500`}>
-                  {coin.verdict}
-                </div>
-              </div>
-              <div className="text-xs text-slate-400 leading-relaxed">
-                {coin.analysis?.[0] || `${coin.symbol} shows ${coin.verdict.toLowerCase()} potential with ${coin.overallScore.toFixed(0)}/100 score.`}
-              </div>
-            </div>
-          )) || (
-            <div className="text-center py-4 text-slate-400 text-sm">
-              No message cards available
-            </div>
-          )}
-        </div>
-      </div>
-    </div>
-  );
-}
-
-// Technical Analysis Controls Component
-function TechnicalAnalysisControls() {
-  const [searchSymbol, setSearchSymbol] = useState('');
-  const [isSearchDialogOpen, setIsSearchDialogOpen] = useState(false);
+export default function Dashboard() {
   const { toast } = useToast();
 
-  const { data: analysisData, refetch } = useQuery<{ summary: TechnicalAnalysisSummary; analyses: TradingSignal[] }>({
-    queryKey: ['/api/technical-analysis'],
-    refetchInterval: 300000
+  const { data: summary, isLoading } = useQuery<DashboardSummary>({
+    queryKey: ["/api/dashboard/summary"],
+    refetchInterval: 30000, // Refresh every 30 seconds
   });
 
-  const customAnalysisMutation = useMutation<TradingSignal, Error, string>({
-    mutationFn: async (symbol: string) => {
-      const response = await apiRequest("GET", `/api/technical-analysis/${symbol}`);
-      return response as unknown as TradingSignal;
-    },
-    onSuccess: (signal: TradingSignal) => {
-      setIsSearchDialogOpen(false);
-      setSearchSymbol('');
+  const generateMonthlyMutation = useMutation({
+    mutationFn: () => apiRequest("POST", "/api/predictions/generate-monthly"),
+    onSuccess: () => {
       toast({
-        title: "Technical analysis completed",
-        description: `${signal.decision} signal detected for ${signal.symbol}`,
+        title: "Success",
+        description: "Monthly predictions generated successfully",
       });
+      queryClient.invalidateQueries({ queryKey: ["/api/dashboard/summary"] });
     },
     onError: () => {
       toast({
-        title: "Analysis failed",
-        description: "Unable to analyze this coin. Please try another symbol.",
+        title: "Error",
+        description: "Failed to generate monthly predictions",
         variant: "destructive",
       });
     },
   });
 
-  const handleSearch = () => {
-    if (!searchSymbol.trim()) {
+  const dailyAlertMutation = useMutation({
+    mutationFn: () => apiRequest("POST", "/api/predictions/daily-alert"),
+    onSuccess: () => {
       toast({
-        title: "Enter coin symbol",
-        description: "Please enter a coin symbol to analyze",
+        title: "Success",
+        description: "Daily alert sent successfully",
+      });
+      queryClient.invalidateQueries({ queryKey: ["/api/dashboard/summary"] });
+    },
+    onError: () => {
+      toast({
+        title: "Error",
+        description: "Failed to send daily alert",
         variant: "destructive",
       });
-      return;
-    }
-    customAnalysisMutation.mutate(searchSymbol.toUpperCase().replace('USDT', ''));
-  };
+    },
+  });
 
-  const handleRefresh = () => {
-    refetch();
-    toast({
-      title: "Analysis refreshed",
-      description: "Technical analysis data has been updated",
-    });
+  const checkAccuracyMutation = useMutation({
+    mutationFn: () => apiRequest("POST", "/api/accuracy/check"),
+    onSuccess: () => {
+      toast({
+        title: "Success",
+        description: "Accuracy check completed successfully",
+      });
+      queryClient.invalidateQueries({ queryKey: ["/api/dashboard/summary"] });
+    },
+    onError: () => {
+      toast({
+        title: "Error",
+        description: "Failed to check accuracy",
+        variant: "destructive",
+      });
+    },
+  });
+
+  const generateReportMutation = useMutation({
+    mutationFn: () => apiRequest("POST", "/api/report/generate"),
+    onSuccess: () => {
+      toast({
+        title: "Success",
+        description: "Monthly report generated successfully",
+      });
+      queryClient.invalidateQueries({ queryKey: ["/api/dashboard/summary"] });
+    },
+    onError: () => {
+      toast({
+        title: "Error",
+        description: "Failed to generate monthly report",
+        variant: "destructive",
+      });
+    },
+  });
   };
 
   return (
