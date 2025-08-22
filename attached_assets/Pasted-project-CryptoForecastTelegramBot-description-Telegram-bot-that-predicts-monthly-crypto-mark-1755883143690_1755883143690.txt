@@ -1,0 +1,85 @@
+project: CryptoForecastTelegramBot
+description: >
+  Telegram bot that predicts monthly crypto market trends (up/down + reason),
+  sends daily alerts with signals, checks daily prediction accuracy,
+  and reports monthly accuracy — all without database or external files.
+  All data stored in-memory during runtime.
+
+commands:
+  - name: setup_bot
+    description: Initialize Telegram bot with commands and in-memory storage.
+    actions:
+      - define_variable: monthly_prediction = {}
+      - define_variable: daily_accuracy = {}
+  - name: generate_monthly_prediction
+    description: On 1st of each month generate up/down prediction + reason for each day.
+    trigger: monthly (1st day)
+    actions:
+      - clear monthly_prediction
+      - for each day in current month:
+          - assign direction randomly UP or DOWN
+          - assign reason from predefined positive or negative reason lists
+          - store in monthly_prediction[date] = {direction, reason}
+
+  - name: send_monthly_prediction_to_telegram
+    description: Send formatted monthly forecast message to Telegram.
+    actions:
+      - format message with all dates and predictions from monthly_prediction
+      - send message via Telegram Bot API
+
+  - name: daily_prediction_alert
+    description: Every morning send today's prediction with reason and colored signal.
+    trigger: daily at 8:00 AM
+    actions:
+      - get today’s date
+      - fetch prediction from monthly_prediction[today]
+      - if none, fallback to random prediction with generic reason
+      - assign signal: GREEN for UP, RED for DOWN
+      - send formatted message to Telegram
+
+  - name: daily_accuracy_check
+    description: Each night check yesterday's prediction accuracy against actual market movement.
+    trigger: daily at 11:00 PM
+    actions:
+      - get yesterday’s date
+      - fetch predicted direction from monthly_prediction[yesterday]
+      - generate dummy actual direction randomly (or fetch real if integrated)
+      - compare predicted vs actual
+      - store result in daily_accuracy[yesterday] = true/false
+      - send accuracy result message to Telegram
+
+  - name: monthly_accuracy_report
+    description: At end of month send report on total accuracy percentage of predictions.
+    trigger: last day of month 23:59
+    actions:
+      - calculate total days and matched days from daily_accuracy
+      - compute accuracy percentage
+      - send formatted accuracy report to Telegram
+
+  - name: bot_commands
+    description: Define Telegram bot command handlers.
+    actions:
+      - /start: send welcome message with usage instructions
+      - /monthly: trigger generate_monthly_prediction + send_monthly_prediction_to_telegram
+      - /today: trigger daily_prediction_alert (for manual on-demand alert)
+      - /check: trigger daily_accuracy_check (for manual check)
+      - /report: trigger monthly_accuracy_report (manual monthly report)
+
+  - name: run_bot
+    description: Start the Telegram bot with all handlers and polling.
+    actions:
+      - initialize Telegram Bot with BOT_TOKEN
+      - register command handlers for /start, /monthly, /today, /check, /report
+      - start polling loop (async)
+
+config:
+  TELEGRAM_BOT_TOKEN: "your_bot_token_here"
+  TELEGRAM_CHAT_ID: "your_chat_id_here"
+  TIMEZONE: "Asia/Dhaka"
+  DAILY_ALERT_TIME: "21:00"
+  DAILY_CHECK_TIME: "23:00"
+
+notes:
+  - No persistent storage; all data lost on bot restart.
+  - Replace dummy prediction logic with real API integration for accuracy.
+  - Suitable for testing and lightweight use.
