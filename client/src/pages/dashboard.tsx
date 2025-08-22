@@ -13,7 +13,14 @@ import {
   LineChart,
   Zap,
   Flame,
-  Download
+  Download,
+  Eye,
+  Activity,
+  Gauge,
+  DollarSign,
+  ArrowUpDown,
+  Users,
+  Waves
 } from "lucide-react";
 import { format, getYear, getMonth, getDaysInMonth } from "date-fns";
 
@@ -55,12 +62,64 @@ interface ActivityLog {
   createdAt: Date;
 }
 
+interface MarketData {
+  fearGreedIndex: number;
+  fundingRates: {
+    btc: number;
+    eth: number;
+  };
+  liquidationData: {
+    total24h: number;
+    longLiquidations: number;
+    shortLiquidations: number;
+    heatMapData: Array<{
+      price: number;
+      amount: number;
+      type: 'long' | 'short';
+    }>;
+  };
+  etfFlows: {
+    btcInflow: number;
+    ethInflow: number;
+    solInflow: number;
+    btcVolume: number;
+    ethVolume: number;
+    solVolume: number;
+  };
+  whaleActivity: {
+    totalTransfers: number;
+    largeTransactions: Array<{
+      amount: number;
+      asset: string;
+      type: 'in' | 'out';
+      exchange?: string;
+      timestamp: string;
+    }>;
+  };
+  socialSentiment: {
+    bullishPercent: number;
+    bearishPercent: number;
+    neutralPercent: number;
+    totalMentions: number;
+    trendingTopics: string[];
+  };
+  economicEvents: Array<{
+    title: string;
+    impact: 'low' | 'medium' | 'high';
+    currency: string;
+    date: string;
+  }>;
+  sentiment: 'bullish' | 'bearish' | 'neutral';
+  confidence: number;
+}
+
 interface DashboardSummary {
   todayPrediction: Prediction;
   monthlyPredictions: Prediction[];
   monthlyReport: MonthlyReport;
   recentAccuracy: AccuracyRecord[];
   recentActivity: ActivityLog[];
+  marketData: MarketData;
 }
 
 export default function Dashboard() {
@@ -274,6 +333,158 @@ export default function Dashboard() {
           </div>
         </div>
 
+        {/* Top Market Data Row */}
+        <div className="mb-8 grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+          {/* Fear & Greed Index */}
+          <Card className="bg-slate-800 border-slate-700">
+            <CardContent className="p-6">
+              <div className="flex items-center justify-between mb-4">
+                <h3 className="text-sm font-medium text-slate-300">Fear & Greed Index</h3>
+                <Gauge className="h-4 w-4 text-slate-400" />
+              </div>
+              <div className="flex items-center justify-center">
+                <div className="relative w-32 h-32">
+                  <svg className="w-32 h-32 transform -rotate-90" viewBox="0 0 100 100">
+                    <circle
+                      cx="50"
+                      cy="50"
+                      r="40"
+                      stroke="rgb(51, 65, 85)"
+                      strokeWidth="8"
+                      fill="none"
+                    />
+                    <circle
+                      cx="50"
+                      cy="50"
+                      r="40"
+                      stroke={summary?.marketData?.fearGreedIndex > 60 ? "rgb(34, 197, 94)" : 
+                             summary?.marketData?.fearGreedIndex < 40 ? "rgb(239, 68, 68)" : 
+                             "rgb(59, 130, 246)"}
+                      strokeWidth="8"
+                      fill="none"
+                      strokeDasharray={`${(summary?.marketData?.fearGreedIndex || 0) * 2.51} 251.2`}
+                      strokeLinecap="round"
+                    />
+                  </svg>
+                  <div className="absolute inset-0 flex items-center justify-center">
+                    <div className="text-center">
+                      <div className="text-2xl font-bold text-white" data-testid="text-fear-greed-index">
+                        {summary?.marketData?.fearGreedIndex || 0}
+                      </div>
+                      <div className="text-xs text-slate-400">
+                        {(summary?.marketData?.fearGreedIndex || 0) > 60 ? 'Greed' : 
+                         (summary?.marketData?.fearGreedIndex || 0) < 40 ? 'Fear' : 'Neutral'}
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </CardContent>
+          </Card>
+
+          {/* Liquidation Heat Map Preview */}
+          <Card className="bg-slate-800 border-slate-700">
+            <CardContent className="p-6">
+              <div className="flex items-center justify-between mb-4">
+                <h3 className="text-sm font-medium text-slate-300">Liquidation Map</h3>
+                <Activity className="h-4 w-4 text-slate-400" />
+              </div>
+              <div className="space-y-2" data-testid="liquidation-map">
+                {summary?.marketData?.liquidationData?.heatMapData?.slice(0, 6).map((item, index) => (
+                  <div key={index} className="flex items-center justify-between">
+                    <div className="flex items-center space-x-2">
+                      <div className={`w-2 h-2 rounded-full ${
+                        item.type === 'long' ? 'bg-signal-up' : 'bg-signal-down'
+                      }`}></div>
+                      <span className="text-xs text-slate-300">${item.price.toLocaleString()}</span>
+                    </div>
+                    <span className="text-xs text-slate-400">${item.amount.toFixed(1)}M</span>
+                  </div>
+                )) || (
+                  <div className="text-center py-4 text-slate-400 text-sm">
+                    No liquidation data available
+                  </div>
+                )}
+              </div>
+              <div className="mt-4 pt-3 border-t border-slate-700">
+                <div className="text-xs text-slate-400 mb-1">24h Total</div>
+                <div className="text-lg font-bold crypto-teal" data-testid="text-total-liquidations">
+                  ${(summary?.marketData?.liquidationData?.total24h || 0).toFixed(1)}M
+                </div>
+              </div>
+            </CardContent>
+          </Card>
+
+          {/* ETF Flows */}
+          <Card className="bg-slate-800 border-slate-700">
+            <CardContent className="p-6">
+              <div className="flex items-center justify-between mb-4">
+                <h3 className="text-sm font-medium text-slate-300">ETF Flows</h3>
+                <DollarSign className="h-4 w-4 text-slate-400" />
+              </div>
+              <div className="space-y-3" data-testid="etf-flows">
+                <div className="flex items-center justify-between">
+                  <div className="flex items-center space-x-2">
+                    <div className="w-6 h-6 bg-orange-500 rounded-full flex items-center justify-center text-xs font-bold text-white">
+                      B
+                    </div>
+                    <span className="text-sm text-slate-300">BTC</span>
+                  </div>
+                  <div className="text-right">
+                    <div className={`text-sm font-medium ${
+                      (summary?.marketData?.etfFlows?.btcInflow || 0) >= 0 ? 'signal-up' : 'signal-down'
+                    }`}>
+                      {(summary?.marketData?.etfFlows?.btcInflow || 0) >= 0 ? '+' : ''}
+                      ${(summary?.marketData?.etfFlows?.btcInflow || 0).toFixed(1)}M
+                    </div>
+                    <div className="text-xs text-slate-400">
+                      Vol: ${(summary?.marketData?.etfFlows?.btcVolume || 0).toFixed(0)}M
+                    </div>
+                  </div>
+                </div>
+                <div className="flex items-center justify-between">
+                  <div className="flex items-center space-x-2">
+                    <div className="w-6 h-6 bg-blue-500 rounded-full flex items-center justify-center text-xs font-bold text-white">
+                      E
+                    </div>
+                    <span className="text-sm text-slate-300">ETH</span>
+                  </div>
+                  <div className="text-right">
+                    <div className={`text-sm font-medium ${
+                      (summary?.marketData?.etfFlows?.ethInflow || 0) >= 0 ? 'signal-up' : 'signal-down'
+                    }`}>
+                      {(summary?.marketData?.etfFlows?.ethInflow || 0) >= 0 ? '+' : ''}
+                      ${(summary?.marketData?.etfFlows?.ethInflow || 0).toFixed(1)}M
+                    </div>
+                    <div className="text-xs text-slate-400">
+                      Vol: ${(summary?.marketData?.etfFlows?.ethVolume || 0).toFixed(0)}M
+                    </div>
+                  </div>
+                </div>
+                <div className="flex items-center justify-between">
+                  <div className="flex items-center space-x-2">
+                    <div className="w-6 h-6 bg-purple-500 rounded-full flex items-center justify-center text-xs font-bold text-white">
+                      S
+                    </div>
+                    <span className="text-sm text-slate-300">SOL</span>
+                  </div>
+                  <div className="text-right">
+                    <div className={`text-sm font-medium ${
+                      (summary?.marketData?.etfFlows?.solInflow || 0) >= 0 ? 'signal-up' : 'signal-down'
+                    }`}>
+                      {(summary?.marketData?.etfFlows?.solInflow || 0) >= 0 ? '+' : ''}
+                      ${(summary?.marketData?.etfFlows?.solInflow || 0).toFixed(1)}M
+                    </div>
+                    <div className="text-xs text-slate-400">
+                      Vol: ${(summary?.marketData?.etfFlows?.solVolume || 0).toFixed(0)}M
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </CardContent>
+          </Card>
+        </div>
+
         {/* Dashboard Grid */}
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
           {/* Today's Prediction */}
@@ -413,6 +624,136 @@ export default function Dashboard() {
               </CardContent>
             </Card>
           </div>
+        </div>
+
+        {/* Whale Activity and Social Sentiment */}
+        <div className="mt-8 grid grid-cols-1 md:grid-cols-2 gap-8">
+          {/* Whale Activity */}
+          <Card className="bg-slate-800 border-slate-700">
+            <CardContent className="p-6">
+              <div className="flex items-center justify-between mb-6">
+                <h2 className="text-lg font-semibold text-white">Whale Activity</h2>
+                <Waves className="h-5 w-5 text-slate-400" />
+              </div>
+              
+              <div className="space-y-4" data-testid="whale-activity">
+                {summary?.marketData?.whaleActivity?.largeTransactions?.slice(0, 5).map((tx, index) => (
+                  <div key={index} className="flex items-center justify-between p-3 bg-slate-700 rounded-lg">
+                    <div className="flex items-center space-x-3">
+                      <div className={`w-8 h-8 rounded-full flex items-center justify-center text-xs font-bold text-white ${
+                        tx.asset === 'BTC' ? 'bg-orange-500' :
+                        tx.asset === 'ETH' ? 'bg-blue-500' :
+                        tx.asset === 'SOL' ? 'bg-purple-500' : 'bg-green-500'
+                      }`}>
+                        {tx.asset[0]}
+                      </div>
+                      <div>
+                        <div className="text-sm font-medium text-white">
+                          {tx.amount.toLocaleString()} {tx.asset}
+                        </div>
+                        <div className="text-xs text-slate-400">
+                          {tx.exchange || 'Unknown'} • {new Date(tx.timestamp).toLocaleTimeString()}
+                        </div>
+                      </div>
+                    </div>
+                    <div className={`px-2 py-1 rounded text-xs font-medium ${
+                      tx.type === 'in' ? 'bg-signal-up/20 text-green-400' : 'bg-signal-down/20 text-red-400'
+                    }`}>
+                      {tx.type === 'in' ? 'IN' : 'OUT'}
+                    </div>
+                  </div>
+                )) || (
+                  <div className="text-center py-4 text-slate-400 text-sm">
+                    No whale activity data available
+                  </div>
+                )}
+              </div>
+              
+              <div className="mt-4 pt-4 border-t border-slate-700">
+                <div className="text-center">
+                  <div className="text-2xl font-bold crypto-blue" data-testid="text-total-whale-transfers">
+                    {summary?.marketData?.whaleActivity?.totalTransfers || 0}
+                  </div>
+                  <div className="text-xs text-slate-400">24h Transfers</div>
+                </div>
+              </div>
+            </CardContent>
+          </Card>
+
+          {/* Social Sentiment */}
+          <Card className="bg-slate-800 border-slate-700">
+            <CardContent className="p-6">
+              <div className="flex items-center justify-between mb-6">
+                <h2 className="text-lg font-semibold text-white">Social Sentiment</h2>
+                <Users className="h-5 w-5 text-slate-400" />
+              </div>
+              
+              <div className="space-y-4">
+                {/* Sentiment Distribution */}
+                <div className="space-y-3" data-testid="social-sentiment">
+                  <div className="flex items-center justify-between">
+                    <span className="text-sm text-slate-300">Bullish</span>
+                    <span className="text-sm font-medium signal-up">
+                      {summary?.marketData?.socialSentiment?.bullishPercent?.toFixed(1) || 0}%
+                    </span>
+                  </div>
+                  <div className="w-full bg-slate-700 rounded-full h-2">
+                    <div 
+                      className="bg-signal-up h-2 rounded-full" 
+                      style={{ width: `${summary?.marketData?.socialSentiment?.bullishPercent || 0}%` }}
+                    ></div>
+                  </div>
+                  
+                  <div className="flex items-center justify-between">
+                    <span className="text-sm text-slate-300">Bearish</span>
+                    <span className="text-sm font-medium signal-down">
+                      {summary?.marketData?.socialSentiment?.bearishPercent?.toFixed(1) || 0}%
+                    </span>
+                  </div>
+                  <div className="w-full bg-slate-700 rounded-full h-2">
+                    <div 
+                      className="bg-signal-down h-2 rounded-full" 
+                      style={{ width: `${summary?.marketData?.socialSentiment?.bearishPercent || 0}%` }}
+                    ></div>
+                  </div>
+                  
+                  <div className="flex items-center justify-between">
+                    <span className="text-sm text-slate-300">Neutral</span>
+                    <span className="text-sm font-medium text-slate-400">
+                      {summary?.marketData?.socialSentiment?.neutralPercent?.toFixed(1) || 0}%
+                    </span>
+                  </div>
+                  <div className="w-full bg-slate-700 rounded-full h-2">
+                    <div 
+                      className="bg-slate-400 h-2 rounded-full" 
+                      style={{ width: `${summary?.marketData?.socialSentiment?.neutralPercent || 0}%` }}
+                    ></div>
+                  </div>
+                </div>
+                
+                {/* Trending Topics */}
+                <div className="pt-4 border-t border-slate-700">
+                  <div className="text-xs text-slate-400 mb-2">Trending Topics</div>
+                  <div className="flex flex-wrap gap-2" data-testid="trending-topics">
+                    {summary?.marketData?.socialSentiment?.trendingTopics?.slice(0, 4).map((topic, index) => (
+                      <span key={index} className="px-2 py-1 bg-slate-700 rounded text-xs text-slate-300">
+                        {topic}
+                      </span>
+                    )) || (
+                      <span className="text-xs text-slate-400">No trending topics</span>
+                    )}
+                  </div>
+                  
+                  <div className="mt-3 text-center">
+                    <div className="text-lg font-bold crypto-teal" data-testid="text-total-mentions">
+                      {(summary?.marketData?.socialSentiment?.totalMentions || 0).toLocaleString()}
+                    </div>
+                    <div className="text-xs text-slate-400">Total Mentions</div>
+                  </div>
+                </div>
+              </div>
+            </CardContent>
+          </Card>
         </div>
 
         {/* Accuracy and Reports Section */}

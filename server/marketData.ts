@@ -10,10 +10,36 @@ export interface MarketData {
     total24h: number;
     longLiquidations: number;
     shortLiquidations: number;
+    heatMapData: Array<{
+      price: number;
+      amount: number;
+      type: 'long' | 'short';
+    }>;
   };
   etfFlows: {
     btcInflow: number;
     ethInflow: number;
+    solInflow: number;
+    btcVolume: number;
+    ethVolume: number;
+    solVolume: number;
+  };
+  whaleActivity: {
+    totalTransfers: number;
+    largeTransactions: Array<{
+      amount: number;
+      asset: string;
+      type: 'in' | 'out';
+      exchange?: string;
+      timestamp: string;
+    }>;
+  };
+  socialSentiment: {
+    bullishPercent: number;
+    bearishPercent: number;
+    neutralPercent: number;
+    totalMentions: number;
+    trendingTopics: string[];
   };
   economicEvents: Array<{
     title: string;
@@ -59,38 +85,84 @@ export async function getFundingRates(): Promise<{ btc: number; eth: number }> {
   }
 }
 
-// Liquidation Data
+// Liquidation Data with Heat Map
 export async function getLiquidationData(): Promise<{
   total24h: number;
   longLiquidations: number;
   shortLiquidations: number;
+  heatMapData: Array<{
+    price: number;
+    amount: number;
+    type: 'long' | 'short';
+  }>;
 }> {
   try {
     // Simulate liquidation data in millions USD
     const total = Math.random() * 500; // 0-500M
     const longRatio = Math.random();
+    
+    // Generate liquidation heat map data
+    const currentPrice = 65000; // BTC price base
+    const heatMapData = [];
+    
+    for (let i = 0; i < 20; i++) {
+      const priceLevel = currentPrice + (Math.random() - 0.5) * 10000;
+      const amount = Math.random() * 50; // 0-50M USD
+      const type: 'long' | 'short' = Math.random() > 0.5 ? 'long' : 'short';
+      
+      heatMapData.push({
+        price: Math.round(priceLevel),
+        amount: Math.round(amount * 100) / 100,
+        type
+      });
+    }
+    
     return {
       total24h: total,
       longLiquidations: total * longRatio,
-      shortLiquidations: total * (1 - longRatio)
+      shortLiquidations: total * (1 - longRatio),
+      heatMapData: heatMapData.sort((a, b) => b.price - a.price)
     };
   } catch (error) {
     console.error('Error fetching liquidation data:', error);
-    return { total24h: 0, longLiquidations: 0, shortLiquidations: 0 };
+    return { 
+      total24h: 0, 
+      longLiquidations: 0, 
+      shortLiquidations: 0,
+      heatMapData: []
+    };
   }
 }
 
-// ETF Flows (simulated)
-export async function getETFFlows(): Promise<{ btcInflow: number; ethInflow: number }> {
+// ETF Flows with SOL and volume data
+export async function getETFFlows(): Promise<{
+  btcInflow: number;
+  ethInflow: number;
+  solInflow: number;
+  btcVolume: number;
+  ethVolume: number;
+  solVolume: number;
+}> {
   try {
     // Simulate ETF flows in millions USD
     return {
       btcInflow: (Math.random() - 0.5) * 200, // -100M to 100M
-      ethInflow: (Math.random() - 0.5) * 100   // -50M to 50M
+      ethInflow: (Math.random() - 0.5) * 100, // -50M to 50M
+      solInflow: (Math.random() - 0.5) * 50,  // -25M to 25M
+      btcVolume: Math.random() * 1000 + 500,  // 500M to 1.5B
+      ethVolume: Math.random() * 500 + 200,   // 200M to 700M
+      solVolume: Math.random() * 100 + 50     // 50M to 150M
     };
   } catch (error) {
     console.error('Error fetching ETF flows:', error);
-    return { btcInflow: 0, ethInflow: 0 };
+    return { 
+      btcInflow: 0, 
+      ethInflow: 0, 
+      solInflow: 0,
+      btcVolume: 0,
+      ethVolume: 0,
+      solVolume: 0
+    };
   }
 }
 
@@ -116,6 +188,109 @@ export async function getEconomicEvents(): Promise<Array<{
   // Return 0-3 random events for today
   const numEvents = Math.floor(Math.random() * 4);
   return possibleEvents.slice(0, numEvents);
+}
+
+// Whale Activity (simulated based on whale-alert.io data)
+export async function getWhaleActivity(): Promise<{
+  totalTransfers: number;
+  largeTransactions: Array<{
+    amount: number;
+    asset: string;
+    type: 'in' | 'out';
+    exchange?: string;
+    timestamp: string;
+  }>;
+}> {
+  try {
+    const now = new Date();
+    const largeTransactions = [];
+    const numTransactions = Math.floor(Math.random() * 10) + 5; // 5-15 transactions
+    
+    const assets = ['BTC', 'ETH', 'SOL', 'USDT', 'USDC'];
+    const exchanges = ['Binance', 'Coinbase', 'Kraken', 'Bybit', 'OKX'];
+    
+    for (let i = 0; i < numTransactions; i++) {
+      const asset = assets[Math.floor(Math.random() * assets.length)];
+      const type: 'in' | 'out' = Math.random() > 0.5 ? 'in' : 'out';
+      const exchange = Math.random() > 0.3 ? exchanges[Math.floor(Math.random() * exchanges.length)] : undefined;
+      
+      let amount;
+      if (asset === 'BTC') {
+        amount = Math.random() * 1000 + 100; // 100-1100 BTC
+      } else if (asset === 'ETH') {
+        amount = Math.random() * 5000 + 1000; // 1000-6000 ETH
+      } else {
+        amount = Math.random() * 10000000 + 1000000; // 1M-11M for stablecoins/SOL
+      }
+      
+      largeTransactions.push({
+        amount: Math.round(amount * 100) / 100,
+        asset,
+        type,
+        exchange,
+        timestamp: new Date(now.getTime() - Math.random() * 24 * 60 * 60 * 1000).toISOString()
+      });
+    }
+    
+    return {
+      totalTransfers: numTransactions,
+      largeTransactions: largeTransactions.sort((a, b) => 
+        new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime()
+      )
+    };
+  } catch (error) {
+    console.error('Error fetching whale activity:', error);
+    return {
+      totalTransfers: 0,
+      largeTransactions: []
+    };
+  }
+}
+
+// Social Sentiment (simulated based on watcher.guru data)
+export async function getSocialSentiment(): Promise<{
+  bullishPercent: number;
+  bearishPercent: number;
+  neutralPercent: number;
+  totalMentions: number;
+  trendingTopics: string[];
+}> {
+  try {
+    // Generate realistic sentiment distribution
+    const bullish = Math.random() * 60 + 20; // 20-80%
+    const bearish = Math.random() * (100 - bullish - 10) + 5; // 5% to remaining
+    const neutral = 100 - bullish - bearish;
+    
+    const totalMentions = Math.floor(Math.random() * 50000) + 10000; // 10k-60k mentions
+    
+    const topics = [
+      'Bitcoin ETF', 'Ethereum Upgrade', 'DeFi Growth', 'NFT Market',
+      'Institutional Adoption', 'Regulatory News', 'Altcoin Season',
+      'Market Correction', 'Whale Activity', 'Technical Analysis',
+      'Solana Ecosystem', 'Layer 2 Solutions', 'Staking Rewards'
+    ];
+    
+    const trendingTopics = topics
+      .sort(() => Math.random() - 0.5)
+      .slice(0, Math.floor(Math.random() * 5) + 3); // 3-7 trending topics
+    
+    return {
+      bullishPercent: Math.round(bullish * 10) / 10,
+      bearishPercent: Math.round(bearish * 10) / 10,
+      neutralPercent: Math.round(neutral * 10) / 10,
+      totalMentions,
+      trendingTopics
+    };
+  } catch (error) {
+    console.error('Error fetching social sentiment:', error);
+    return {
+      bullishPercent: 33.3,
+      bearishPercent: 33.3,
+      neutralPercent: 33.3,
+      totalMentions: 0,
+      trendingTopics: []
+    };
+  }
 }
 
 // Economic Indicators Analysis
@@ -174,12 +349,14 @@ export function analyzeEconomicIndicators(indicators: EconomicIndicator[]): {
 // Comprehensive Market Analysis
 export async function getComprehensiveMarketData(): Promise<MarketData> {
   try {
-    const [fearGreed, funding, liquidations, etfFlows, economicEvents] = await Promise.all([
+    const [fearGreed, funding, liquidations, etfFlows, economicEvents, whaleActivity, socialSentiment] = await Promise.all([
       getFearGreedIndex(),
       getFundingRates(),
       getLiquidationData(),
       getETFFlows(),
-      getEconomicEvents()
+      getEconomicEvents(),
+      getWhaleActivity(),
+      getSocialSentiment()
     ]);
 
     // Generate simulated economic indicators
@@ -221,9 +398,20 @@ export async function getComprehensiveMarketData(): Promise<MarketData> {
     confidence += liquidations.total24h * 0.01;
 
     // ETF flows impact (inflows = bullish)
-    const totalETFFlow = etfFlows.btcInflow + etfFlows.ethInflow;
+    const totalETFFlow = etfFlows.btcInflow + etfFlows.ethInflow + etfFlows.solInflow;
     sentimentScore += totalETFFlow * 0.1;
     confidence += Math.abs(totalETFFlow) * 0.02;
+    
+    // Whale activity impact
+    const netWhaleFlow = whaleActivity.largeTransactions.filter(t => t.type === 'out').length - 
+                        whaleActivity.largeTransactions.filter(t => t.type === 'in').length;
+    sentimentScore += netWhaleFlow * 2; // Outflows = bearish
+    confidence += whaleActivity.totalTransfers * 0.5;
+    
+    // Social sentiment impact
+    const socialBias = socialSentiment.bullishPercent - socialSentiment.bearishPercent;
+    sentimentScore += socialBias * 0.2;
+    confidence += (socialSentiment.totalMentions / 1000) * 0.1;
 
     // Economic events impact
     const highImpactEvents = economicEvents.filter(e => e.impact === 'high').length;
@@ -254,6 +442,8 @@ export async function getComprehensiveMarketData(): Promise<MarketData> {
       fundingRates: funding,
       liquidationData: liquidations,
       etfFlows,
+      whaleActivity,
+      socialSentiment,
       economicEvents,
       sentiment,
       confidence: Math.round(confidence)
@@ -265,8 +455,10 @@ export async function getComprehensiveMarketData(): Promise<MarketData> {
     return {
       fearGreedIndex: 50,
       fundingRates: { btc: 0, eth: 0 },
-      liquidationData: { total24h: 0, longLiquidations: 0, shortLiquidations: 0 },
-      etfFlows: { btcInflow: 0, ethInflow: 0 },
+      liquidationData: { total24h: 0, longLiquidations: 0, shortLiquidations: 0, heatMapData: [] },
+      etfFlows: { btcInflow: 0, ethInflow: 0, solInflow: 0, btcVolume: 0, ethVolume: 0, solVolume: 0 },
+      whaleActivity: { totalTransfers: 0, largeTransactions: [] },
+      socialSentiment: { bullishPercent: 33.3, bearishPercent: 33.3, neutralPercent: 33.3, totalMentions: 0, trendingTopics: [] },
       economicEvents: [],
       sentiment: 'neutral',
       confidence: 50
@@ -310,11 +502,27 @@ export function generateDetailedReason(marketData: MarketData, direction: 'UP' |
   }
 
   // ETF flows analysis
-  const totalETFFlow = marketData.etfFlows.btcInflow + marketData.etfFlows.ethInflow;
+  const totalETFFlow = marketData.etfFlows.btcInflow + marketData.etfFlows.ethInflow + marketData.etfFlows.solInflow;
   if (totalETFFlow > 50 && direction === 'UP') {
     reasons.push('strong institutional ETF inflows supporting price appreciation');
   } else if (totalETFFlow < -50 && direction === 'DOWN') {
     reasons.push('institutional ETF outflows creating selling pressure');
+  }
+  
+  // Whale activity analysis
+  const whaleOutflows = marketData.whaleActivity.largeTransactions.filter(t => t.type === 'out').length;
+  const whaleInflows = marketData.whaleActivity.largeTransactions.filter(t => t.type === 'in').length;
+  if (whaleOutflows > whaleInflows + 3 && direction === 'DOWN') {
+    reasons.push('increased whale outflows indicating large holder distribution');
+  } else if (whaleInflows > whaleOutflows + 2 && direction === 'UP') {
+    reasons.push('whale accumulation activity supporting upward pressure');
+  }
+  
+  // Social sentiment analysis
+  if (marketData.socialSentiment.bullishPercent > 60 && direction === 'UP') {
+    reasons.push('strong social sentiment with bullish community consensus');
+  } else if (marketData.socialSentiment.bearishPercent > 50 && direction === 'DOWN') {
+    reasons.push('bearish social sentiment reflecting market pessimism');
   }
 
   // Economic events analysis

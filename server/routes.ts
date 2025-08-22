@@ -12,6 +12,7 @@ import {
   checkDailyAccuracy,
   generateMonthlyReport
 } from "./scheduler";
+import { getComprehensiveMarketData } from "./marketData";
 
 export async function registerRoutes(app: Express): Promise<Server> {
   
@@ -166,15 +167,29 @@ export async function registerRoutes(app: Express): Promise<Server> {
       // Get recent activity
       const recentActivity = await storage.getRecentActivityLogs(5);
       
+      // Get comprehensive market data
+      const marketData = await getComprehensiveMarketData();
+      
       res.json({
         todayPrediction,
         monthlyPredictions,
         monthlyReport,
         recentAccuracy,
         recentActivity,
+        marketData,
       });
     } catch (error) {
       res.status(500).json({ message: "Failed to get dashboard summary" });
+    }
+  });
+  
+  // Market data endpoint
+  app.get("/api/market-data", async (req, res) => {
+    try {
+      const marketData = await getComprehensiveMarketData();
+      res.json(marketData);
+    } catch (error) {
+      res.status(500).json({ message: "Failed to get market data" });
     }
   });
 

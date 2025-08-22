@@ -1,0 +1,529 @@
+import os
+import sys
+import logging
+import asyncio
+from datetime import datetime, timezone
+from typing import Dict, Tuple, Optional
+import ccxt
+import pandas as pd
+import numpy as np
+from telegram import Update, error as telegram_error
+from telegram.ext import Application, CommandHandler, ContextTypes
+import requests
+from bs4 import BeautifulSoup
+import yfinance as yf
+
+# Configuration - Use environment variables for security
+BOT_TOKEN = os.getenv('TELEGRAM_BOT_TOKEN', 'your_bot_token_here')
+CHAT_ID = os.getenv('TELEGRAM_CHAT_ID', 'your_chat_id_here')
+ALERT_THRESHOLD = 0.7
+ALERT_CHECK_INTERVAL = 3600
+MACRO_DATA_SOURCES = {
+    'cpi': 'https://www.investing.com/economic-calendar/cpi-69',
+    'fomc': 'https://www.federalreserve.gov/monetarypolicy/fomccalendars.htm',
+    'etf_flows': 'https://ark-funds.com',
+    'dxy': 'DXY'
+}
+
+# Initialize logging
+logging.basicConfig(
+    format='%(asctime)s - %(name)s - %(levelname)s - %(message)s',
+    level=logging.INFO,
+    handlers=[
+        logging.FileHandler('bot.log'),
+        logging.StreamHandler()
+    ]
+)
+logger = logging.getLogger(__name__)
+
+# Prevent multiple instances
+def check_single_instance():
+    """Ensure only one instance runs at a time"""
+    lock_file = os.path.join(os.getcwd(), 'bot.lock')
+    if os.path.exists(lock_file):
+        with open(lock_file, 'r') as f:
+            pid = f.read().strip()
+        logger.error(f"Another instance is running (PID: {pid}). Exiting.")
+        sys.exit(1)
+    
+    with open(lock_file, 'w') as f:
+        f.write(str(os.getpid()))
+    
+    def cleanup():
+        if os.path.exists(lock_file):
+            os.remove(lock_file)
+    
+    import atexit
+    atexit.register(cleanup)
+
+# Technical Indicator Calculations
+def calculate_rsi(prices: np.ndarray, period: int = 14) -> float:
+    """Calculate Relative Strength Index"""
+    if len(prices) < period + 1:
+        return 50.0
+
+    deltas = np.diff(prices)
+    gains = np.where(deltas > 0, deltas, 0)
+    losses = np.where(deltas < 0, -deltas, 0)
+
+    avg_gain = np.mean(gains[-period:])
+    avg_loss = np.mean(losses[-period:])
+
+    if avg_loss == 0:
+        return 100.0
+
+    rs = avg_gain / avg_loss
+    return 100 - (100 / (1 + rs))
+
+def calculate_ema(prices: np.ndarray, period: int) -> float:
+    """Calculate Exponential Moving Average"""
+    if len(prices) < period:
+        return np.mean(prices)
+
+    multiplier = 2 / (period + 1)
+    ema = prices[0]
+
+    for price in prices[1:]:
+        ema = (price * multiplier) + (ema * (1 - multiplier))
+
+    return ema
+
+def calculate_macd(prices: np.ndarray) -> Tuple[float, float, float]:
+    """Calculate MACD indicator"""
+    if len(prices) < 26:
+        return 0.0, 0.0, 0.0
+
+    ema12 = calculate_ema(prices, 12)
+    ema26 = calculate_ema(prices, 26)
+    macd_line = ema12 - ema26
+    signal_line = calculate_ema(prices[-9:], 9)
+    return macd_line, signal_line, macd_line - signal_line
+
+class MacroAnalyzer:
+    """Analyzes macroeconomic indicators"""
+    
+    async def fetch_current_macro_data(self) -> Dict:
+        """Fetch current macro data"""
+        results = {}
+        
+        # CPI Data
+        results['cpi'] = await self._get_cpi_data()
+        
+        # DXY Data
+        results['dxy'] = await self._get_dxy_data()
+        
+        # ETF Flows (simulated)
+        results['etf_flows'] = {'amount': 1.8, 'trend': 'positive'}
+        
+        return results
+    
+    async def _get_cpi_data(self) -> Optional[Dict]:
+        try:
+            cpi_data = await self._scrape_cpi_data()
+            return {
+                'actual': cpi_data['actual'],
+                'expected': cpi_data['expected'],
+                'impact': self._calculate_cpi_impact(cpi_data['actual'], cpi_data['expected'])
+            }
+        except Exception as e:
+            logger.error(f"CPI data error: {str(e)}")
+            return None
+    
+    async def _get_dxy_data(self) -> Optional[Dict]:
+        try:
+            dxy_data = yf.Ticker(MACRO_DATA_SOURCES['dxy']).history(period='1d')
+            return {
+                'current': dxy_data['Close'].iloc[-1],
+                'trend': self._calculate_dxy_trend(dxy_data)
+            }
+        except Exception as e:
+            logger.error(f"DXY data error: {str(e)}")
+            return None
+    
+    async def _scrape_cpi_data(self) -> Dict:
+        """Simulate CPI data scraping"""
+        return {'actual': 0.4, 'expected': 0.2, 'previous': 0.3}
+
+    def _calculate_cpi_impact(self, actual: float, expected: float) -> str:
+        diff = actual - expected
+        if diff > 0.1: return 'hot'
+        if diff < -0.1: return 'cold'
+        return 'neutral'
+
+    def _calculate_dxy_trend(self, dxy_data: pd.DataFrame) -> str:
+        if len(dxy_data) < 3: return 'neutral'
+        last_3 = dxy_data['Close'].iloc[-3:]
+        if all(last_3[i] < last_3[i+1] for i in range(2)): return 'rising'
+        if all(last_3[i] > last_3[i+1] for i in range(2)): return 'falling'
+        return 'neutral'
+
+    def analyze_macro(self, macro_data: Dict) -> Tuple[float, str]:
+        score = 0
+        analysis = []
+
+        if macro_data.get('cpi'):
+            if macro_data['cpi']['impact'] == 'hot':
+                score -= 0.5
+                analysis.append("CPI hotter than expected → 🔴 Bearish")
+            elif macro_data['cpi']['impact'] == 'cold':
+                score += 0.5
+                analysis.append("CPI cooler than expected → 🟢 Bullish")
+
+        if macro_data.get('dxy'):
+            if macro_data['dxy']['trend'] == 'rising':
+                score -= 0.3
+                analysis.append(f"DXY rising to {macro_data['dxy']['current']:.1f} → Bearish")
+            elif macro_data['dxy']['trend'] == 'falling':
+                score += 0.3
+                analysis.append(f"DXY falling to {macro_data['dxy']['current']:.1f} → Bullish")
+
+        if macro_data.get('etf_flows'):
+            if macro_data['etf_flows']['trend'] == 'positive':
+                score += 0.4
+                analysis.append(f"ETF Inflow: +${macro_data['etf_flows']['amount']}B → 🟢 Bullish")
+            else:
+                score -= 0.4
+                analysis.append(f"ETF Outflow: -${macro_data['etf_flows']['amount']}B → 🔴 Bearish")
+
+        return score, "\n".join(analysis)
+
+class TechnicalAnalyzer:
+    """Analyzes technical indicators"""
+    
+    def __init__(self):
+        self.exchange = ccxt.binance({
+            'enableRateLimit': True,
+            'options': {'defaultType': 'future'},
+            'timeout': 10000
+        })
+    
+    async def fetch_ohlcv(self, symbol: str = 'BTC/USDT', 
+                         timeframe: str = '4h', limit: int = 100) -> pd.DataFrame:
+        max_retries = 3
+        for attempt in range(max_retries):
+            try:
+                ohlcv = await asyncio.get_event_loop().run_in_executor(
+                    None, 
+                    lambda: self.exchange.fetch_ohlcv(symbol, timeframe, limit=limit)
+                )
+                df = pd.DataFrame(ohlcv, columns=['timestamp', 'open', 'high', 'low', 'close', 'volume'])
+                df['timestamp'] = pd.to_datetime(df['timestamp'], unit='ms')
+                return df
+            except Exception as e:
+                if attempt == max_retries - 1:
+                    logger.error(f"Failed to fetch OHLCV after {max_retries} attempts: {str(e)}")
+                    return pd.DataFrame()
+                await asyncio.sleep(2 ** attempt)
+
+    def calculate_indicators(self, df: pd.DataFrame) -> Dict:
+        if df.empty:
+            return {}
+
+        close_prices = df['close'].values
+        volume = df['volume'].values
+
+        return {
+            'rsi': calculate_rsi(close_prices, 14),
+            'ema20': calculate_ema(close_prices, 20),
+            'ema50': calculate_ema(close_prices, 50),
+            'current_price': close_prices[-1] if len(close_prices) > 0 else 0,
+            'volume': volume[-1] if len(volume) > 0 else 0,
+            'macd': calculate_macd(close_prices)[0],
+            'macdsignal': calculate_macd(close_prices)[1],
+            'macdhist': calculate_macd(close_prices)[2],
+            'df': df
+        }
+
+    def analyze_technical(self, indicators: Dict) -> Tuple[float, str]:
+        if not indicators:
+            return 0, "No technical data available"
+
+        score = 0
+        analysis = []
+        df = indicators['df']
+
+        # RSI analysis
+        if indicators['rsi'] > 70:
+            score -= 0.4
+            analysis.append(f"RSI 4H: {indicators['rsi']:.0f} (Overbought) → Bearish")
+        elif indicators['rsi'] < 30:
+            score += 0.4
+            analysis.append(f"RSI 4H: {indicators['rsi']:.0f} (Oversold) → Bullish")
+        else:
+            analysis.append(f"RSI 4H: {indicators['rsi']:.0f} (Neutral)")
+
+        # EMA analysis
+        if indicators['current_price'] > indicators['ema20'] > indicators['ema50']:
+            score += 0.3
+            analysis.append("EMA: Holding 20EMA > 50EMA → Bullish")
+        elif indicators['current_price'] < indicators['ema20'] < indicators['ema50']:
+            score -= 0.3
+            analysis.append("EMA: Below 20EMA < 50EMA → Bearish")
+        else:
+            analysis.append("EMA: Neutral crossover")
+
+        # MACD divergence
+        if indicators['macd'] < 0 and indicators['macdsignal'] < 0 and indicators['macdhist'] < 0:
+            score -= 0.2
+            analysis.append("Divergence: Bearish MACD")
+        elif indicators['macd'] > 0 and indicators['macdsignal'] > 0 and indicators['macdhist'] > 0:
+            score += 0.2
+            analysis.append("Divergence: Bullish MACD")
+
+        # Volume analysis
+        if len(df) > 0:
+            avg_volume = np.mean(df['volume'])
+            if indicators['volume'] > avg_volume * 1.5:
+                if indicators['current_price'] > df['open'].iloc[-1]:
+                    score += 0.2
+                    analysis.append("Volume: Bullish spike")
+                else:
+                    score -= 0.2
+                    analysis.append("Volume: Bearish spike")
+
+        return score, "\n".join(analysis)
+
+class PatternMatcher:
+    """Matches current market conditions to historical patterns"""
+    
+    HISTORICAL_PATTERNS = [
+        {
+            'name': "2021 ETF Pump Phase",
+            'conditions': {
+                'macro': ['etf_flows_positive', 'dxy_falling'],
+                'technical': ['price_above_ema20', 'rsi_60_80']
+            },
+            'outcome': 'bullish',
+            'confidence': 0.85
+        },
+        {
+            'name': "2017 Post-CPI Dump",
+            'conditions': {
+                'macro': ['cpi_hot', 'dxy_rising'],
+                'technical': ['rsi_overbought']
+            },
+            'outcome': 'bearish',
+            'confidence': 0.78
+        }
+    ]
+    
+    def match_patterns(self, macro_conditions: Dict, technical_conditions: Dict) -> Tuple[float, str]:
+        best_match = None
+        highest_confidence = 0
+
+        current_macro = self._get_macro_pattern_conditions(macro_conditions)
+        current_tech = self._get_tech_pattern_conditions(technical_conditions)
+
+        for pattern in self.HISTORICAL_PATTERNS:
+            macro_match = all(cond in current_macro for cond in pattern['conditions']['macro'])
+            tech_match = all(cond in current_tech for cond in pattern['conditions']['technical'])
+
+            if macro_match and tech_match and pattern['confidence'] > highest_confidence:
+                best_match = pattern
+                highest_confidence = pattern['confidence']
+
+        if best_match:
+            score = 1 if best_match['outcome'] == 'bullish' else -1
+            return score * best_match['confidence'], f"✅ Similar to {best_match['name']} (Confidence: {best_match['confidence']*100:.0f}%)"
+
+        return 0, "⏳ No strong historical pattern match found"
+
+    def _get_macro_pattern_conditions(self, macro_data: Dict) -> list:
+        conditions = []
+        
+        if macro_data.get('cpi'):
+            if macro_data['cpi']['impact'] == 'hot':
+                conditions.append('cpi_hot')
+            elif macro_data['cpi']['impact'] == 'cold':
+                conditions.append('cpi_cold')
+        
+        if macro_data.get('dxy'):
+            if macro_data['dxy']['trend'] == 'rising':
+                conditions.append('dxy_rising')
+            elif macro_data['dxy']['trend'] == 'falling':
+                conditions.append('dxy_falling')
+        
+        if macro_data.get('etf_flows'):
+            if macro_data['etf_flows']['trend'] == 'positive':
+                conditions.append('etf_flows_positive')
+            else:
+                conditions.append('etf_flows_negative')
+        
+        return conditions
+    
+    def _get_tech_pattern_conditions(self, tech_data: Dict) -> list:
+        conditions = []
+        
+        if tech_data['rsi'] > 70:
+            conditions.append('rsi_overbought')
+        elif tech_data['rsi'] > 60:
+            conditions.append('rsi_60_80')
+        elif tech_data['rsi'] < 30:
+            conditions.append('rsi_oversold')
+        
+        if tech_data['current_price'] > tech_data['ema20']:
+            conditions.append('price_above_ema20')
+        else:
+            conditions.append('price_below_ema20')
+        
+        return conditions
+
+class MarketAnalyzer:
+    """Coordinates all analysis components"""
+    
+    def __init__(self):
+        self.macro_weight = 0.4
+        self.technical_weight = 0.3
+        self.pattern_weight = 0.3
+        self.macro_analyzer = MacroAnalyzer()
+        self.technical_analyzer = TechnicalAnalyzer()
+        self.pattern_matcher = PatternMatcher()
+    
+    async def generate_verdict(self) -> Dict:
+        macro_data = await self.macro_analyzer.fetch_current_macro_data()
+        macro_score, macro_analysis = self.macro_analyzer.analyze_macro(macro_data)
+
+        ohlcv_data = await self.technical_analyzer.fetch_ohlcv()
+        tech_indicators = self.technical_analyzer.calculate_indicators(ohlcv_data)
+        tech_score, tech_analysis = self.technical_analyzer.analyze_technical(tech_indicators)
+
+        pattern_score, pattern_analysis = self.pattern_matcher.match_patterns(macro_data, tech_indicators)
+
+        total_score = (macro_score * self.macro_weight +
+                      tech_score * self.technical_weight +
+                      pattern_score * self.pattern_weight)
+
+        verdict, suggestion = self._generate_verdict_details(total_score, tech_indicators)
+        confidence = min(100, max(0, abs(total_score) * 100)
+
+        return {
+            'macro': macro_analysis,
+            'technical': tech_analysis,
+            'pattern': pattern_analysis,
+            'verdict': verdict,
+            'suggestion': suggestion,
+            'confidence': confidence,
+            'timestamp': datetime.now(timezone.utc)
+        }
+    
+    def _generate_verdict_details(self, score: float, tech_data: Dict) -> Tuple[str, str]:
+        if score >= 0.7:
+            return "📈 STRONG PUMP LIKELY", "Consider long positions with tight stop-loss"
+        elif score >= 0.3:
+            return "📈 PUMP LIKELY", "Look for long opportunities on pullbacks"
+        elif score <= -0.7:
+            return "📉 STRONG DUMP LIKELY", "Consider short positions or exiting longs"
+        elif score <= -0.3:
+            return "📉 DUMP LIKELY", "Look for short opportunities on bounces"
+        else:
+            if tech_data.get('rsi', 50) > 60:
+                suggestion = "Wait for RSI to cool below 60 before entering"
+            elif tech_data.get('rsi', 50) < 40:
+                suggestion = "Watch for RSI to rise above 40 for confirmation"
+            else:
+                suggestion = "Wait for clearer signal - market in balance"
+            return "⚠ NEUTRAL / WAIT", suggestion
+
+# Telegram Bot Handlers
+async def start(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    if update.message:
+        await update.message.reply_text(
+            "🚀 Crypto Market Forecast Bot\n\n"
+            "Available commands:\n"
+            "/deepseek - Full market analysis\n"
+            "/alerts - Setup market alerts\n"
+            "/help - Show help message"
+        )
+
+async def deepseek(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    if update.message:
+        await update.message.reply_text("🔍 Starting deep market analysis...")
+        analyzer = MarketAnalyzer()
+        try:
+            result = await analyzer.generate_verdict()
+            response = format_response(result)
+            await update.message.reply_text(response)
+        except Exception as e:
+            logger.error(f"Error in deepseek analysis: {e}")
+            await update.message.reply_text("⚠ Error performing analysis. Please try again later.")
+
+def format_response(result: Dict) -> str:
+    return f"""
+📊 Crypto Screener Signal ({result['timestamp'].strftime('%B %d, %Y | %H:%M UTC')})
+
+Macro Data:
+{result['macro']}
+
+Technical:
+{result['technical']}
+
+Pattern Match:
+{result['pattern']}
+
+🎯 Verdict: {result['verdict']}
+💡 Suggestion: {result['suggestion']}
+📊 Confidence Score: {result['confidence']:.0f}%
+"""
+
+async def check_alerts(context: ContextTypes.DEFAULT_TYPE) -> None:
+    analyzer = MarketAnalyzer()
+    try:
+        result = await analyzer.generate_verdict()
+        score = (result.get('macro_score', 0) * 0.4 +
+                result.get('tech_score', 0) * 0.3 +
+                result.get('pattern_score', 0) * 0.3)
+
+        if abs(score) >= ALERT_THRESHOLD and context.job and context.job.chat_id:
+            message = f"🚨 Market Alert! {result['verdict']}\nConfidence: {result['confidence']:.0f}%"
+            await context.bot.send_message(chat_id=context.job.chat_id, text=message)
+    except Exception as e:
+        logger.error(f"Error in alert check: {e}")
+
+async def setup_alerts(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    if update.message and context.job_queue:
+        chat_id = update.message.chat_id
+        context.job_queue.run_repeating(
+            check_alerts,
+            interval=ALERT_CHECK_INTERVAL,
+            first=10,
+            chat_id=chat_id,
+            name=str(chat_id)
+        )
+        await update.message.reply_text(
+            "✅ Alert system activated! You'll receive notifications for significant market movements."
+        )
+
+async def error_handler(update: object, context: ContextTypes.DEFAULT_TYPE) -> None:
+    error = context.error
+    if isinstance(error, telegram_error.Conflict):
+        logger.error("Another bot instance is running. Shutting down...")
+        if context.application:
+            await context.application.stop()
+        sys.exit(1)
+    elif isinstance(error, telegram_error.TelegramError):
+        logger.error(f"Telegram API error: {str(error)}")
+    else:
+        logger.error(f"Unexpected error: {str(error)}", exc_info=error)
+
+def main() -> None:
+    check_single_instance()
+    
+    application = Application.builder().token(BOT_TOKEN).build()
+    
+    # Add handlers
+    application.add_handler(CommandHandler("start", start))
+    application.add_handler(CommandHandler("deepseek", deepseek))
+    application.add_handler(CommandHandler("alerts", setup_alerts))
+    
+    # Add error handler
+    application.add_error_handler(error_handler)
+    
+    logger.info("Starting bot...")
+    application.run_polling(
+        allowed_updates=Update.ALL_TYPES,
+        close_loop=False,
+        stop_signals=None
+    )
+
+if __name__ == "__main__":
+    main()
