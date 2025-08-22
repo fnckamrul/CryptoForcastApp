@@ -499,7 +499,7 @@ function TechnicalAnalysisSection() {
   const customAnalysisMutation = useMutation<TradingSignal, Error, string>({
     mutationFn: async (symbol: string) => {
       const response = await apiRequest("GET", `/api/technical-analysis/${symbol}`);
-      return response as TradingSignal;
+      return response as unknown as TradingSignal;
     },
     onSuccess: (signal: TradingSignal) => {
       setSelectedSignal(signal);
@@ -599,7 +599,7 @@ function TechnicalAnalysisSection() {
               <div>
                 <div className="text-sm font-medium text-white">{signal.symbol}</div>
                 <div className="text-xs text-slate-400">
-                  ${signal.currentPrice.toFixed(4)} • RR: {signal.riskReward}
+                  ${(signal.currentPrice || 0).toFixed(4)} • RR: {signal.riskReward || 'N/A'}
                 </div>
               </div>
             </div>
@@ -609,7 +609,7 @@ function TechnicalAnalysisSection() {
                 {signal.decision}
               </div>
               <div className="text-xs text-slate-400">
-                {(signal.confidence * 100).toFixed(0)}% confidence
+                {((signal.confidence || 0) * 100).toFixed(0)}% confidence
               </div>
             </div>
           </div>
@@ -719,11 +719,11 @@ function TechnicalAnalysisSection() {
                 <div className="grid grid-cols-2 gap-4">
                   <div className="space-y-2">
                     <div className="text-sm text-slate-400">Entry Price</div>
-                    <div className="text-sm font-medium text-white">${selectedSignal.entry.toFixed(4)}</div>
+                    <div className="text-sm font-medium text-white">${(selectedSignal.entry || 0).toFixed(4)}</div>
                   </div>
                   <div className="space-y-2">
                     <div className="text-sm text-slate-400">Stop Loss</div>
-                    <div className="text-sm font-medium text-red-400">${selectedSignal.stopLoss.toFixed(4)}</div>
+                    <div className="text-sm font-medium text-red-400">${(selectedSignal.stopLoss || 0).toFixed(4)}</div>
                   </div>
                 </div>
               )}
@@ -736,7 +736,7 @@ function TechnicalAnalysisSection() {
                     {selectedSignal.targets.map((target, index) => (
                       <div key={index} className="text-xs bg-slate-700 p-2 rounded text-center">
                         <div className="text-slate-400">T{index + 1}</div>
-                        <div className="text-green-400 font-medium">${target.toFixed(4)}</div>
+                        <div className="text-green-400 font-medium">${(target || 0).toFixed(4)}</div>
                       </div>
                     ))}
                   </div>
@@ -750,11 +750,11 @@ function TechnicalAnalysisSection() {
                 <div className="grid grid-cols-2 gap-2 text-xs">
                   <div className="bg-slate-700 p-2 rounded">
                     <div className="text-slate-400">RSI (14)</div>
-                    <div className="text-white font-medium">{selectedSignal.analysis.technicalIndicators.rsi14.toFixed(1)}</div>
+                    <div className="text-white font-medium">{(selectedSignal.analysis.technicalIndicators.rsi14 || 0).toFixed(1)}</div>
                   </div>
                   <div className="bg-slate-700 p-2 rounded">
                     <div className="text-slate-400">Stoch RSI K</div>
-                    <div className="text-white font-medium">{selectedSignal.analysis.technicalIndicators.stochRsiK.toFixed(1)}</div>
+                    <div className="text-white font-medium">{(selectedSignal.analysis.technicalIndicators.stochRsiK || 0).toFixed(1)}</div>
                   </div>
                 </div>
               </div>

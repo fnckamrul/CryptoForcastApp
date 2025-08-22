@@ -11,7 +11,7 @@ import {
   generateDailyPrediction,
   checkDailyAccuracy,
   generateMonthlyReport
-} from "./scheduler";
+} from "./enhancedScheduler";
 import { getComprehensiveMarketData } from "./marketData";
 import { VolumeTracker } from "./volumeTracker";
 import { CoinResearcher } from "./coinResearch";

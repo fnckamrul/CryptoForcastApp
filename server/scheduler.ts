@@ -5,15 +5,22 @@ import {
   getActualMarketDirection,
   type MarketData 
 } from "./marketData";
+import { TechnicalAnalyzer } from "./technicalAnalysis";
 
-// Intelligent prediction based on real market data
+// Enhanced prediction using both technical and fundamental analysis
 async function getMarketBasedPrediction(): Promise<{
   direction: "UP" | "DOWN";
   reason: string;
   confidence: number;
 }> {
   try {
+    // Get comprehensive market data (fundamental analysis)
     const marketData = await getComprehensiveMarketData();
+    
+    // Get technical analysis for major cryptocurrencies
+    const technicalAnalyzer = new TechnicalAnalyzer();
+    const btcAnalysis = await technicalAnalyzer.analyzeCoin('BTC').catch(() => null);
+    const ethAnalysis = await technicalAnalyzer.analyzeCoin('ETH').catch(() => null);
     
     // Determine direction based on comprehensive analysis
     let direction: "UP" | "DOWN";
