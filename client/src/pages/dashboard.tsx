@@ -2,7 +2,10 @@ import { useQuery, useMutation } from "@tanstack/react-query";
 import { queryClient, apiRequest } from "@/lib/queryClient";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { useToast } from "@/hooks/use-toast";
+import { useState } from "react";
 import { 
   CalendarDays, 
   Bell, 
@@ -169,6 +172,51 @@ interface ResearchSummary {
   riskiest: CoinResearchData[];
 }
 
+interface TechnicalIndicators {
+  rsi14: number;
+  stochRsiK: number;
+  stochRsiD: number;
+  ema10: number;
+  ema20: number;
+  ema50: number;
+  ema200: number;
+  vwap: number;
+}
+
+interface TradingSignal {
+  symbol: string;
+  timeframe: string;
+  currentPrice: number;
+  decision: 'LONG' | 'SHORT' | 'NO_TRADE';
+  confidence: number;
+  entry: number;
+  targets: number[];
+  stopLoss: number;
+  riskReward: string;
+  analysis: {
+    technicalIndicators: TechnicalIndicators;
+    marketStructure: string;
+    candlePattern: string;
+    divergence: string;
+    bullishScore: number;
+    bearishScore: number;
+    fgiSentiment: string;
+    volumeSignal: string;
+    trendDirection: string;
+  };
+  reasoning: string[];
+  lastUpdated: string;
+}
+
+interface TechnicalAnalysisSummary {
+  totalAnalyzed: number;
+  longSignals: number;
+  shortSignals: number;
+  noTradeSignals: number;
+  averageConfidence: number;
+  topSignals: TradingSignal[];
+}
+
 // Volume Tracking Section Component
 function VolumeTrackingSection() {
   const { data: volumeData, isLoading } = useQuery<VolumeData>({
@@ -240,10 +288,56 @@ function VolumeTrackingSection() {
 
 // Coin Research Section Component  
 function CoinResearchSection() {
-  const { data: researchData, isLoading } = useQuery<ResearchSummary>({
+  const [searchSymbols, setSearchSymbols] = useState('');
+  const [isCustomDialogOpen, setIsCustomDialogOpen] = useState(false);
+  const { toast } = useToast();
+
+  const { data: researchData, isLoading, refetch } = useQuery<ResearchSummary>({
     queryKey: ['/api/coin-research'],
     refetchInterval: 300000 // Refresh every 5 minutes
   });
+
+  const customResearchMutation = useMutation({
+    mutationFn: (symbols: string) => apiRequest("GET", `/api/coin-research?symbols=${symbols}`),
+    onSuccess: (data) => {
+      // Update the cache with custom research data
+      queryClient.setQueryData(['/api/coin-research'], data);
+      setIsCustomDialogOpen(false);
+      setSearchSymbols('');
+      toast({
+        title: "Custom research completed",
+        description: `Analysis completed for ${searchSymbols.split(',').length} coins`,
+      });
+    },
+    onError: () => {
+      toast({
+        title: "Error",
+        description: "Failed to research custom coins",
+        variant: "destructive",
+      });
+    },
+  });
+
+  const handleRefresh = () => {
+    refetch();
+    toast({
+      title: "Research refreshed",
+      description: "Coin research data has been updated",
+    });
+  };
+
+  const handleCustomSearch = () => {
+    if (!searchSymbols.trim()) {
+      toast({
+        title: "Enter coin symbols",
+        description: "Please enter one or more coin symbols separated by commas",
+        variant: "destructive",
+      });
+      return;
+    }
+    const symbols = searchSymbols.toUpperCase().replace(/\s+/g, '');
+    customResearchMutation.mutate(symbols);
+  };
 
   if (isLoading) {
     return <div className="text-center py-4 text-slate-400">Loading research data...</div>;
@@ -325,22 +419,372 @@ function CoinResearchSection() {
             variant="outline" 
             size="sm" 
             className="flex-1 text-xs"
+            onClick={handleRefresh}
             data-testid="button-refresh-research"
           >
             <Search className="h-3 w-3 mr-1" />
             Refresh
           </Button>
+          <Dialog open={isCustomDialogOpen} onOpenChange={setIsCustomDialogOpen}>
+            <DialogTrigger asChild>
+              <Button 
+                variant="outline" 
+                size="sm" 
+                className="flex-1 text-xs"
+                data-testid="button-research-custom"
+              >
+                <Target className="h-3 w-3 mr-1" />
+                Custom
+              </Button>
+            </DialogTrigger>
+            <DialogContent className="sm:max-w-[425px] bg-slate-800 border-slate-700">
+              <DialogHeader>
+                <DialogTitle className="text-white">Custom Coin Research</DialogTitle>
+              </DialogHeader>
+              <div className="space-y-4 py-4">
+                <div className="space-y-2">
+                  <label className="text-sm font-medium text-slate-300">
+                    Enter coin symbols (comma separated)
+                  </label>
+                  <Input
+                    placeholder="BTC,ETH,SOL,ADA..."
+                    value={searchSymbols}
+                    onChange={(e) => setSearchSymbols(e.target.value)}
+                    className="bg-slate-700 border-slate-600 text-white"
+                    data-testid="input-custom-symbols"
+                  />
+                  <p className="text-xs text-slate-400">
+                    Example: BTC,ETH,SOL,ADA,MATIC,LINK
+                  </p>
+                </div>
+                <div className="flex space-x-2">
+                  <Button
+                    onClick={handleCustomSearch}
+                    disabled={customResearchMutation.isPending}
+                    className="flex-1 bg-crypto-blue hover:bg-blue-600"
+                    data-testid="button-execute-custom-research"
+                  >
+                    {customResearchMutation.isPending ? 'Researching...' : 'Research Coins'}
+                  </Button>
+                  <Button
+                    variant="outline"
+                    onClick={() => setIsCustomDialogOpen(false)}
+                    className="flex-1"
+                  >
+                    Cancel
+                  </Button>
+                </div>
+              </div>
+            </DialogContent>
+          </Dialog>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// Technical Analysis Section Component
+function TechnicalAnalysisSection() {
+  const [searchSymbol, setSearchSymbol] = useState('');
+  const [selectedSignal, setSelectedSignal] = useState<TradingSignal | null>(null);
+  const [isSearchDialogOpen, setIsSearchDialogOpen] = useState(false);
+  const [isSignalDialogOpen, setIsSignalDialogOpen] = useState(false);
+  const { toast } = useToast();
+
+  const { data: analysisData, isLoading, refetch } = useQuery<{ summary: TechnicalAnalysisSummary; analyses: TradingSignal[] }>({
+    queryKey: ['/api/technical-analysis'],
+    refetchInterval: 300000 // Refresh every 5 minutes
+  });
+
+  const customAnalysisMutation = useMutation<TradingSignal, Error, string>({
+    mutationFn: async (symbol: string) => {
+      const response = await apiRequest("GET", `/api/technical-analysis/${symbol}`);
+      return response as TradingSignal;
+    },
+    onSuccess: (signal: TradingSignal) => {
+      setSelectedSignal(signal);
+      setIsSignalDialogOpen(true);
+      setIsSearchDialogOpen(false);
+      setSearchSymbol('');
+      toast({
+        title: "Technical analysis completed",
+        description: `${signal.decision} signal detected for ${signal.symbol}`,
+      });
+    },
+    onError: () => {
+      toast({
+        title: "Analysis failed",
+        description: "Unable to analyze this coin. Please try another symbol.",
+        variant: "destructive",
+      });
+    },
+  });
+
+  const handleSearch = () => {
+    if (!searchSymbol.trim()) {
+      toast({
+        title: "Enter coin symbol",
+        description: "Please enter a coin symbol to analyze",
+        variant: "destructive",
+      });
+      return;
+    }
+    customAnalysisMutation.mutate(searchSymbol.toUpperCase().replace('USDT', ''));
+  };
+
+  const handleRefresh = () => {
+    refetch();
+    toast({
+      title: "Analysis refreshed",
+      description: "Technical analysis data has been updated",
+    });
+  };
+
+  if (isLoading) {
+    return <div className="text-center py-4 text-slate-400">Loading technical analysis...</div>;
+  }
+
+  const getDecisionColor = (decision: string) => {
+    switch (decision) {
+      case 'LONG': return 'text-green-400';
+      case 'SHORT': return 'text-red-400';
+      case 'NO_TRADE': return 'text-slate-400';
+      default: return 'text-slate-400';
+    }
+  };
+
+  const getDecisionIcon = (decision: string) => {
+    switch (decision) {
+      case 'LONG': return '🚀';
+      case 'SHORT': return '🔻';
+      case 'NO_TRADE': return '⛔';
+      default: return '📊';
+    }
+  };
+
+  return (
+    <div className="space-y-4" data-testid="technical-analysis">
+      {/* Analysis Summary */}
+      <div className="grid grid-cols-2 md:grid-cols-4 gap-3 mb-4">
+        <div className="text-center p-3 bg-slate-700 rounded-lg">
+          <div className="text-lg font-bold text-white">{analysisData?.summary?.totalAnalyzed || 0}</div>
+          <div className="text-xs text-slate-400">Analyzed</div>
+        </div>
+        <div className="text-center p-3 bg-slate-700 rounded-lg">
+          <div className="text-lg font-bold signal-up">{analysisData?.summary?.longSignals || 0}</div>
+          <div className="text-xs text-slate-400">Long Signals</div>
+        </div>
+        <div className="text-center p-3 bg-slate-700 rounded-lg">
+          <div className="text-lg font-bold signal-down">{analysisData?.summary?.shortSignals || 0}</div>
+          <div className="text-xs text-slate-400">Short Signals</div>
+        </div>
+        <div className="text-center p-3 bg-slate-700 rounded-lg">
+          <div className="text-lg font-bold crypto-teal">
+            {((analysisData?.summary?.averageConfidence || 0) * 100).toFixed(0)}%
+          </div>
+          <div className="text-xs text-slate-400">Avg Confidence</div>
+        </div>
+      </div>
+
+      {/* Top Trading Signals */}
+      <div className="space-y-3">
+        <div className="text-xs text-slate-400 mb-2">Top 4H Trading Signals</div>
+        {analysisData?.summary?.topSignals?.slice(0, 4).map((signal, index) => (
+          <div key={index} className="flex items-center justify-between p-3 bg-slate-700 rounded-lg cursor-pointer hover:bg-slate-600 transition-colors"
+               onClick={() => { setSelectedSignal(signal); setIsSignalDialogOpen(true); }}>
+            <div className="flex items-center space-x-3">
+              <div className="w-8 h-8 bg-gradient-to-r from-purple-500 to-pink-500 rounded-full flex items-center justify-center text-xs font-bold text-white">
+                {signal.symbol.slice(0, 2)}
+              </div>
+              <div>
+                <div className="text-sm font-medium text-white">{signal.symbol}</div>
+                <div className="text-xs text-slate-400">
+                  ${signal.currentPrice.toFixed(4)} • RR: {signal.riskReward}
+                </div>
+              </div>
+            </div>
+            <div className="text-right">
+              <div className={`text-sm font-medium flex items-center gap-1 ${getDecisionColor(signal.decision)}`}>
+                <span>{getDecisionIcon(signal.decision)}</span>
+                {signal.decision}
+              </div>
+              <div className="text-xs text-slate-400">
+                {(signal.confidence * 100).toFixed(0)}% confidence
+              </div>
+            </div>
+          </div>
+        )) || (
+          <div className="text-center py-4 text-slate-400 text-sm">
+            No trading signals available
+          </div>
+        )}
+      </div>
+
+      {/* Quick Actions */}
+      <div className="pt-3 border-t border-slate-700">
+        <div className="flex space-x-2">
           <Button 
             variant="outline" 
             size="sm" 
             className="flex-1 text-xs"
-            data-testid="button-research-custom"
+            onClick={handleRefresh}
+            data-testid="button-refresh-analysis"
           >
-            <Target className="h-3 w-3 mr-1" />
-            Custom
+            <Search className="h-3 w-3 mr-1" />
+            Refresh
           </Button>
+          <Dialog open={isSearchDialogOpen} onOpenChange={setIsSearchDialogOpen}>
+            <DialogTrigger asChild>
+              <Button 
+                variant="outline" 
+                size="sm" 
+                className="flex-1 text-xs"
+                data-testid="button-analyze-custom"
+              >
+                <Target className="h-3 w-3 mr-1" />
+                Analyze Coin
+              </Button>
+            </DialogTrigger>
+            <DialogContent className="sm:max-w-[425px] bg-slate-800 border-slate-700">
+              <DialogHeader>
+                <DialogTitle className="text-white">Technical Analysis</DialogTitle>
+              </DialogHeader>
+              <div className="space-y-4 py-4">
+                <div className="space-y-2">
+                  <label className="text-sm font-medium text-slate-300">
+                    Enter coin symbol for 4H analysis
+                  </label>
+                  <Input
+                    placeholder="BTC, ETH, SOL..."
+                    value={searchSymbol}
+                    onChange={(e) => setSearchSymbol(e.target.value)}
+                    className="bg-slate-700 border-slate-600 text-white"
+                    data-testid="input-analysis-symbol"
+                  />
+                  <p className="text-xs text-slate-400">
+                    Enter any coin symbol for long/short technical analysis
+                  </p>
+                </div>
+                <div className="flex space-x-2">
+                  <Button
+                    onClick={handleSearch}
+                    disabled={customAnalysisMutation.isPending}
+                    className="flex-1 bg-crypto-blue hover:bg-blue-600"
+                    data-testid="button-execute-analysis"
+                  >
+                    {customAnalysisMutation.isPending ? 'Analyzing...' : 'Analyze'}
+                  </Button>
+                  <Button
+                    variant="outline"
+                    onClick={() => setIsSearchDialogOpen(false)}
+                    className="flex-1"
+                  >
+                    Cancel
+                  </Button>
+                </div>
+              </div>
+            </DialogContent>
+          </Dialog>
         </div>
       </div>
+
+      {/* Signal Details Dialog */}
+      <Dialog open={isSignalDialogOpen} onOpenChange={setIsSignalDialogOpen}>
+        <DialogContent className="sm:max-w-[600px] bg-slate-800 border-slate-700 max-h-[80vh] overflow-y-auto">
+          <DialogHeader>
+            <DialogTitle className="text-white flex items-center gap-2">
+              {selectedSignal && getDecisionIcon(selectedSignal.decision)} {selectedSignal?.symbol} 4H Analysis
+            </DialogTitle>
+          </DialogHeader>
+          {selectedSignal && (
+            <div className="space-y-4 py-4">
+              {/* Signal Overview */}
+              <div className="grid grid-cols-2 gap-4">
+                <div className="space-y-2">
+                  <div className="text-sm text-slate-400">Decision</div>
+                  <div className={`text-lg font-bold ${getDecisionColor(selectedSignal.decision)}`}>
+                    {selectedSignal.decision}
+                  </div>
+                </div>
+                <div className="space-y-2">
+                  <div className="text-sm text-slate-400">Confidence</div>
+                  <div className="text-lg font-bold text-white">
+                    {(selectedSignal.confidence * 100).toFixed(0)}%
+                  </div>
+                </div>
+              </div>
+
+              {/* Price Levels */}
+              {selectedSignal.decision !== 'NO_TRADE' && (
+                <div className="grid grid-cols-2 gap-4">
+                  <div className="space-y-2">
+                    <div className="text-sm text-slate-400">Entry Price</div>
+                    <div className="text-sm font-medium text-white">${selectedSignal.entry.toFixed(4)}</div>
+                  </div>
+                  <div className="space-y-2">
+                    <div className="text-sm text-slate-400">Stop Loss</div>
+                    <div className="text-sm font-medium text-red-400">${selectedSignal.stopLoss.toFixed(4)}</div>
+                  </div>
+                </div>
+              )}
+
+              {/* Targets */}
+              {selectedSignal.decision !== 'NO_TRADE' && selectedSignal.targets.length > 0 && (
+                <div className="space-y-2">
+                  <div className="text-sm text-slate-400">Target Levels</div>
+                  <div className="grid grid-cols-3 gap-2">
+                    {selectedSignal.targets.map((target, index) => (
+                      <div key={index} className="text-xs bg-slate-700 p-2 rounded text-center">
+                        <div className="text-slate-400">T{index + 1}</div>
+                        <div className="text-green-400 font-medium">${target.toFixed(4)}</div>
+                      </div>
+                    ))}
+                  </div>
+                  <div className="text-xs text-slate-400">Risk/Reward: {selectedSignal.riskReward}</div>
+                </div>
+              )}
+
+              {/* Technical Indicators */}
+              <div className="space-y-2">
+                <div className="text-sm text-slate-400">Technical Indicators</div>
+                <div className="grid grid-cols-2 gap-2 text-xs">
+                  <div className="bg-slate-700 p-2 rounded">
+                    <div className="text-slate-400">RSI (14)</div>
+                    <div className="text-white font-medium">{selectedSignal.analysis.technicalIndicators.rsi14.toFixed(1)}</div>
+                  </div>
+                  <div className="bg-slate-700 p-2 rounded">
+                    <div className="text-slate-400">Stoch RSI K</div>
+                    <div className="text-white font-medium">{selectedSignal.analysis.technicalIndicators.stochRsiK.toFixed(1)}</div>
+                  </div>
+                </div>
+              </div>
+
+              {/* Analysis Summary */}
+              <div className="space-y-2">
+                <div className="text-sm text-slate-400">Analysis Summary</div>
+                <div className="text-xs space-y-1">
+                  <div>Market Structure: <span className="text-white">{selectedSignal.analysis.marketStructure}</span></div>
+                  <div>Trend Direction: <span className="text-white">{selectedSignal.analysis.trendDirection}</span></div>
+                  <div>Volume Signal: <span className="text-white">{selectedSignal.analysis.volumeSignal}</span></div>
+                  <div>FGI Sentiment: <span className="text-white">{selectedSignal.analysis.fgiSentiment}</span></div>
+                </div>
+              </div>
+
+              {/* Reasoning */}
+              <div className="space-y-2">
+                <div className="text-sm text-slate-400">Analysis Reasoning</div>
+                <div className="space-y-1">
+                  {selectedSignal.reasoning.map((reason, index) => (
+                    <div key={index} className="text-xs text-slate-300 bg-slate-700 p-2 rounded">
+                      {reason}
+                    </div>
+                  ))}
+                </div>
+              </div>
+            </div>
+          )}
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }
@@ -1001,6 +1445,20 @@ export default function Dashboard() {
               </div>
               
               <CoinResearchSection />
+            </CardContent>
+          </Card>
+        </div>
+
+        {/* Technical Analysis Section */}
+        <div className="mt-8">
+          <Card className="bg-slate-800 border-slate-700">
+            <CardContent className="p-6">
+              <div className="flex items-center justify-between mb-6">
+                <h2 className="text-lg font-semibold text-white">Technical Analysis</h2>
+                <BarChart3 className="h-5 w-5 text-slate-400" />
+              </div>
+              
+              <TechnicalAnalysisSection />
             </CardContent>
           </Card>
         </div>

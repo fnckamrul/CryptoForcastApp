@@ -1,0 +1,718 @@
+[⚠️ Suspicious Content] import os
+import asyncio
+import pandas as pd
+import numpy as np
+import requests
+import yfinance as yf
+from datetime import datetime, timedelta
+from telegram import Update, InlineKeyboardButton, InlineKeyboardMarkup
+from telegram.ext import Application, CommandHandler, CallbackQueryHandler, ContextTypes, MessageHandler, filters
+from cachetools import TTLCache
+import logging
+from typing import Dict, Tuple, List, Optional
+
+# Configure logging
+logging.basicConfig(
+    level=logging.INFO,
+    format='%(asctime)s - %(levelname)s - %(message)s',
+    handlers=[
+        logging.FileHandler('trading_bot.log'),
+        logging.StreamHandler()
+    ]
+)
+
+# Configuration (use environment variables in production)
+TELEGRAM_BOT_TOKEN = os.getenv("TELEGRAM_BOT_TOKEN", "7281105283:AAEsNrmsnN0dpPn_EYcd9BU7guwSihWvZ7o")
+TELEGRAM_CHAT_ID = os.getenv("TELEGRAM_CHAT_ID", "1935940622")
+
+# API Endpoints
+BINANCE_PUBLIC_API = "https://api.binance.com/api/v3/klines"
+FGI_API_URL = "https://api.alternative.me/fng/?limit=1"
+COINGECKO_API_URL = "https://api.coingecko.com/api/v3/global"
+USDT_D_API = "https://api.coingecko.com/api/v3/coins/tether"
+ETF_FLOWS_API = "https://api.coingecko.com/api/v3/coins/bitcoin/market_chart?vs_currency=usd&days=30&interval=daily"
+
+# Constants
+DEFAULT_TIMEFRAME = "4h"
+INDICATOR_WINDOW = 200
+MAX_RETRIES = 3
+REQUEST_TIMEOUT = 10
+
+# Request headers
+HEADERS = {
+    'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/91.0.4472.124 Safari/537.36',
+    'Accept': 'application/json'
+}
+
+# Create cache with 5-minute TTL
+api_cache = TTLCache(maxsize=100, ttl=300)
+
+class TradingBot:
+    def __init__(self):
+        self.signal_weights = {
+            'rsi': 1.5,
+            'stoch_rsi': 1.2,
+            'divergence': 2.0,
+            'market_structure': 1.8,
+            'candle_pattern': 1.5,
+            'ema_trend': 1.7,
+            'ema_cross': 1.3,
+            'volume': 1.1,
+            'fgi': 1.4,
+            'usdt_dominance': 1.3,
+            'spx_trend': 1.2,
+            'etf_flows': 1.6
+        }
+        self.min_bullish_score = 7.0
+        self.min_bearish_score = 7.0
+
+    @staticmethod
+    def safe_divide(a: np.ndarray, b: np.ndarray) -> np.ndarray:
+        """Safe division with zero handling"""
+        return np.divide(a, b, out=np.zeros_like(a), where=b!=0)
+
+    @staticmethod
+    def calculate_rsi(df: pd.DataFrame, period: int = 14) -> pd.Series:
+        """Calculate RSI manually"""
+        delta = df['close'].diff()
+        gain = (delta.where(delta > 0, 0)).rolling(window=period).mean()
+        loss = (-delta.where(delta < 0, 0)).rolling(window=period).mean()
+        rs = gain / loss
+        return 100 - (100 / (1 + rs))
+
+    @staticmethod
+    def calculate_stoch_rsi(df: pd.DataFrame, rsi_period: int = 14, stoch_period: int = 14, smooth_k: int = 3, smooth_d: int = 3) -> Tuple[pd.Series, pd.Series]:
+        """Calculate Stochastic RSI manually"""
+        rsi = TradingBot.calculate_rsi(df, rsi_period)
+        min_rsi = rsi.rolling(window=stoch_period).min()
+        max_rsi = rsi.rolling(window=stoch_period).max()
+        stoch_rsi = (rsi - min_rsi) / (max_rsi - min_rsi) * 100
+        k = stoch_rsi.rolling(window=smooth_k).mean()
+        d = k.rolling(window=smooth_d).mean()
+        return k, d
+
+    @staticmethod
+    def calculate_ema(df: pd.DataFrame, period: int) -> pd.Series:
+        """Calculate EMA manually"""
+        return df['close'].ewm(span=period, adjust=False).mean()
+
+    @staticmethod
+    def calculate_vwap(df: pd.DataFrame) -> pd.Series:
+        """Calculate VWAP manually"""
+        typical_price = (df['high'] + df['low'] + df['close']) / 3
+        return (typical_price * df['volume']).cumsum() / df['volume'].cumsum()
+
+    async def fetch_with_retry(self, url: str, params: Optional[Dict] = None, headers: Optional[Dict] = None) -> Dict:
+        """Generic function to fetch data with retries and caching"""
+        cache_key = f"{url}_{str(params)}"
+        # Check cache first
+        if cache_key in api_cache:
+            return api_cache[cache_key]
+
+        retry_delay = 1
+        headers = headers or HEADERS
+
+        for attempt in range(MAX_RETRIES):
+            try:
+                response = await asyncio.get_event_loop().run_in_executor(
+                    None, 
+                    lambda: requests.get(url, headers=headers, params=params, timeout=REQUEST_TIMEOUT)
+                )
+                if response.status_code == 429:
+                    retry_after = int(response.headers.get('Retry-After', 5))
+                    logging.warning(f"Rate limited. Waiting {retry_after} seconds...")
+                    await asyncio.sleep(retry_after)
+                    continue
+                response.raise_for_status()
+                data = response.json()
+                api_cache[cache_key] = data
+                return data
+            except Exception as e:
+                if attempt == MAX_RETRIES - 1:
+                    logging.error(f"Failed to fetch {url}: {str(e)}")
+                    raise
+                await asyncio.sleep(retry_delay)
+                retry_delay *= 2
+
+    async def fetch_market_data(self, symbol: str) -> Dict:
+        """Fetch all required market data in parallel"""
+        try:
+            # Fetch data concurrently
+            klines, fgi, cg, usdt_data = await asyncio.gather(
+                self.fetch_with_retry(BINANCE_PUBLIC_API, params={
+                    'symbol': symbol, 
+                    'interval': DEFAULT_TIMEFRAME, 
+                    'limit': INDICATOR_WINDOW
+                }),
+                self.fetch_with_retry(FGI_API_URL),
+                self.fetch_with_retry(COINGECKO_API_URL),
+                self.fetch_with_retry(USDT_D_API)
+            )
+
+            # Process OHLCV data
+            df = pd.DataFrame(klines, columns=[
+                'time', 'open', 'high', 'low', 'close', 'volume',
+                'close_time', 'quote_asset_volume', 'trades',
+                'taker_buy_base', 'taker_buy_quote', 'ignore'
+            ])
+
+            # Convert and clean data
+            numeric_cols = ['open', 'high', 'low', 'close', 'volume']
+            df[numeric_cols] = df[numeric_cols].apply(pd.to_numeric, errors='coerce')
+            df = df.dropna()
+
+            if len(df) < 50:
+                raise ValueError("Insufficient data points after cleaning")
+
+            df['time'] = pd.to_datetime(df['time'], unit='ms')
+            df['symbol'] = symbol
+
+            # Calculate indicators manually
+            df['RSI_14'] = self.calculate_rsi(df, 14)
+            stoch_k, stoch_d = self.calculate_stoch_rsi(df)
+            df['STOCHRSIk_14_14_3_3'] = stoch_k
+            df['STOCHRSId_14_14_3_3'] = stoch_d
+            df['EMA_10'] = self.calculate_ema(df, 10)
+            df['EMA_20'] = self.calculate_ema(df, 20)
+            df['EMA_50'] = self.calculate_ema(df, 50)
+            df['EMA_200'] = self.calculate_ema(df, 200)
+            df['VWAP_D'] = self.calculate_vwap(df)
+
+            # Process other market data
+            fgi_value = int(fgi.get('data', [{}])[0].get('value', 50))
+            fgi_sentiment = fgi.get('data', [{}])[0].get('value_classification', 'Neutral')
+            total_mcap = cg.get('data', {}).get('total_market_cap', {}).get('usd', 0)
+            btc_dom = cg.get('data', {}).get('market_cap_percentage', {}).get('btc', 0)
+            total3 = total_mcap * (100 - btc_dom) / 100 if total_mcap > 0 else 0
+            usdt_mcap = usdt_data.get('market_data', {}).get('market_cap', {}).get('usd', 0)
+            usdt_dominance = (usdt_mcap / total_mcap) * 100 if total_mcap > 0 else 0
+            usdt_trend = "Rising" if usdt_dominance > 7 else "Falling"
+
+            # Get SPX trend
+            spx_trend = await self.get_spx_trend()
+
+            # Get ETF flows
+            etf_flows = await self.get_etf_flows()
+
+            return {
+                'df': df,
+                'fgi_value': fgi_value,
+                'fgi_sentiment': fgi_sentiment,
+                'total_mcap': total_mcap,
+                'total3': total3,
+                'btc_dom': btc_dom,
+                'usdt_dominance': f"{usdt_dominance:.2f}%",
+                'usdt_trend': usdt_trend,
+                'spx_trend': spx_trend,
+                'etf_flows': etf_flows
+            }
+        except Exception as e:
+            logging.error(f"Data fetch error for {symbol}: {str(e)}")
+            raise Exception(f"Data fetch error: {str(e)}")
+
+    async def get_spx_trend(self) -> str:
+        """Get S&P 500 trend"""
+        try:
+            spx = yf.Ticker("^GSPC")
+            spx_hist = spx.history(period="5d")
+            if len(spx_hist) >= 3:
+                return "Uptrend" if spx_hist['Close'].iloc[-1] > spx_hist['Close'].iloc[-3] else "Downtrend"
+            return "Unknown"
+        except Exception as e:
+            logging.error(f"Error fetching SPX data: {e}")
+            return "Error"
+
+    async def get_etf_flows(self) -> float:
+        """Get Bitcoin ETF flows"""
+        try:
+            etf_data = await self.fetch_with_retry(ETF_FLOWS_API)
+            volumes = etf_data.get('total_volumes', [])
+            if len(volumes) >= 5:
+                return sum(x[1] for x in volumes[-5:]) / 5  # 5-day average
+            return 0
+        except Exception as e:
+            logging.error(f"Error fetching ETF data: {e}")
+            return 0
+
+    def calculate_frvp(self, df: pd.DataFrame) -> Tuple[Dict, Dict]:
+        """Calculate Fibonacci Retracement Volume Profile"""
+        high = df['high'].rolling(20, min_periods=1).max().iloc[-1]
+        low = df['low'].rolling(20, min_periods=1).min().iloc[-1]
+        range_size = high - low
+        levels = {
+            '0.236': high - range_size * 0.236,
+            '0.382': high - range_size * 0.382,
+            '0.5': high - range_size * 0.5,
+            '0.618': high - range_size * 0.618,
+            '0.786': high - range_size * 0.786,
+            '1.0': low
+        }
+
+        # Calculate volume at each level
+        volume_profile = {}
+        for name, level in levels.items():
+            mask = (df['low'] <= level) & (df['high'] >= level)
+            volume_profile[name] = df[mask]['volume'].sum()
+
+        return levels, volume_profile
+
+    def detect_divergence(self, df: pd.DataFrame) -> str:
+        """Detect bullish/bearish divergence"""
+        price_highs = df['high'].rolling(5, min_periods=1).max()
+        rsi_highs = df['RSI_14'].rolling(5, min_periods=1).max()
+        stoch_highs = df['STOCHRSIk_14_14_3_3'].rolling(5, min_periods=1).max()
+
+        # Regular divergence
+        if (df['close'].iloc[-1] > price_highs.iloc[-2] and 
+            df['RSI_14'].iloc[-1] < rsi_highs.iloc[-2]):
+            return "Bearish RSI Divergence"
+        elif (df['close'].iloc[-1] < price_highs.iloc[-2] and 
+              df['RSI_14'].iloc[-1] > rsi_highs.iloc[-2]):
+            return "Bullish RSI Divergence"
+
+        # Stochastic RSI divergence
+        if (df['close'].iloc[-1] > price_highs.iloc[-2] and 
+            df['STOCHRSIk_14_14_3_3'].iloc[-1] < stoch_highs.iloc[-2]):
+            return "Bearish Stoch RSI Divergence"
+        elif (df['close'].iloc[-1] < price_highs.iloc[-2] and 
+              df['STOCHRSIk_14_14_3_3'].iloc[-1] > stoch_highs.iloc[-2]):
+            return "Bullish Stoch RSI Divergence"
+
+        return "None"
+
+    def detect_market_structure(self, df: pd.DataFrame) -> str:
+        """Identify market structure (HH/HL or LL/LH)"""
+        if len(df) < 5:
+            return "Insufficient data"
+
+        if df['close'].iloc[-1] > df['close'].iloc[-3] > df['close'].iloc[-5]:
+            return "HH/HL (Bullish)"
+        elif df['close'].iloc[-1] < df['close'].iloc[-3] < df['close'].iloc[-5]:
+            return "LL/LH (Bearish)"
+
+        return "ChoCh (Neutral)"
+
+    def detect_candle_pattern(self, df: pd.DataFrame) -> str:
+        """Identify candle patterns"""
+        if len(df) < 2:
+            return "Insufficient data"
+
+        last = df.iloc[-1]
+        prev = df.iloc[-2]
+
+        # Bullish Engulfing
+        if (last['close'] > last['open'] and 
+            last['open'] < prev['close'] < prev['open'] < last['close']):
+            return "Bullish Engulfing"
+        # Bearish Engulfing
+        elif (last['close'] < last['open'] and 
+              last['open'] > prev['close'] > prev['open'] > last['close']):
+            return "Bearish Engulfing"
+        # Hammer
+        elif ((last['close'] > last['open']) and 
+              ((last['close'] - last['open']) * 2 < (last['open'] - last['low']))):
+            return "Hammer"
+        # Shooting Star
+        elif ((last['close'] < last['open']) and 
+              ((last['open'] - last['close']) * 2 < (last['high'] - last['open']))):
+            return "Shooting Star"
+
+        return "None"
+
+    def calculate_signal_scores(self, df: pd.DataFrame, market_data: Dict) -> Tuple[float, float]:
+        """Calculate weighted signal scores"""
+        current_rsi = df['RSI_14'].iloc[-1]
+        stoch_rsi_k = df['STOCHRSIk_14_14_3_3'].iloc[-1]
+
+        # RSI signal
+        rsi_zone = 1 if current_rsi < 30 else -1 if current_rsi > 70 else 0
+
+        # Stoch RSI signal
+        stoch_zone = 1 if stoch_rsi_k < 20 else -1 if stoch_rsi_k > 80 else 0
+
+        # Divergence
+        divergence = self.detect_divergence(df)
+        div_signal = 1 if "Bullish" in divergence else -1 if "Bearish" in divergence else 0
+
+        # Market structure
+        structure = self.detect_market_structure(df)
+        structure_signal = 1 if "Bullish" in structure else -1 if "Bearish" in structure else 0
+
+        # Candle pattern
+        candle = self.detect_candle_pattern(df)
+        candle_signal = 1 if candle in ["Bullish Engulfing", "Hammer"] else -1 if candle in ["Bearish Engulfing", "Shooting Star"] else 0
+
+        # EMA trend
+        ema_trend = 1 if (df['EMA_10'].iloc[-1] > df['EMA_20'].iloc[-1] > 
+                         df['EMA_50'].iloc[-1] > df['EMA_200'].iloc[-1]) else -1
+
+        # EMA cross
+        ema_cross = 0
+        if (df['EMA_10'].iloc[-1] > df['EMA_20'].iloc[-1] and 
+            df['EMA_10'].iloc[-2] <= df['EMA_20'].iloc[-2]):
+            ema_cross = 1
+        elif (df['EMA_10'].iloc[-1] < df['EMA_20'].iloc[-1] and 
+              df['EMA_10'].iloc[-2] >= df['EMA_20'].iloc[-2]):
+            ema_cross = -1
+
+        # Volume
+        volume = 1 if df['volume'].iloc[-1] > df['volume'].rolling(5).mean().iloc[-1] else -1
+
+        # Fear & Greed Index
+        fgi = 1 if market_data['fgi_sentiment'] in ["Fear", "Extreme Fear"] else -1 if market_data['fgi_sentiment'] in ["Greed", "Extreme Greed"] else 0
+
+        # USDT Dominance
+        usdt_d = -1 if market_data['usdt_trend'] == "Falling" else 1 if market_data['usdt_trend'] == "Rising" else 0
+
+        # SPX Trend
+        spx = 1 if market_data['spx_trend'] == "Uptrend" else -1 if market_data['spx_trend'] == "Downtrend" else 0
+
+        # ETF Flows
+        etf = 1 if market_data['etf_flows'] > 1e9 else -1 if market_data['etf_flows'] < -1e9 else 0
+
+        # Calculate weighted scores
+        bullish_score = sum([
+            rsi_zone * self.signal_weights['rsi'],
+            stoch_zone * self.signal_weights['stoch_rsi'],
+            div_signal * self.signal_weights['divergence'],
+            structure_signal * self.signal_weights['market_structure'],
+            candle_signal * self.signal_weights['candle_pattern'],
+            ema_trend * self.signal_weights['ema_trend'],
+            ema_cross * self.signal_weights['ema_cross'],
+            volume * self.signal_weights['volume'],
+            fgi * self.signal_weights['fgi'],
+            usdt_d * self.signal_weights['usdt_dominance'],
+            spx * self.signal_weights['spx_trend'],
+            etf * self.signal_weights['etf_flows']
+        ])
+
+        bearish_score = -bullish_score  # Inverse of bullish score
+
+        return bullish_score, bearish_score
+
+    def generate_verdict(self, df: pd.DataFrame, current_price: float, 
+                        support: float, resistance: float, 
+                        bullish_score: float, bearish_score: float) -> Dict:
+        """Generate trade verdict with detailed analysis"""
+        # Calculate volatility (ATR 14-period)
+        atr = (df['high'].rolling(14).max() - df['low'].rolling(14).min()).iloc[-1]
+
+        # Initialize default values
+        verdict = "⛔ NO TRADE"
+        entry = target1 = target2 = target3 = sl = current_price
+        rr_ratio = "N/A"
+        sl_management = ""
+        position_type = ""
+        confidence = min(max((abs(bullish_score) if bullish_score > bearish_score else abs(bearish_score)) / 15, 1.0), 1.0)
+
+        # LONG Trade Logic
+        if bullish_score >= self.min_bullish_score:
+            position_type = "LONG"
+            entry = current_price * 0.997  # Limit entry 0.3% below current
+            initial_sl = min(
+                current_price * 0.985,       # 1.5% stop loss
+                support * 0.995,             # Or just below support
+                entry - (atr * 1.5)          # Or 1.5x ATR
+            )
+
+            # Fibonacci-based targets
+            target1 = entry + (atr * 1.5)    # 1.5x ATR (1:1 RR)
+            target2 = entry + (atr * 3)      # 3x ATR (1:3 RR)
+            target3 = entry + (atr * 5)      # 5x ATR (1:5 RR)
+
+            # Dynamic SL Management
+            sl_management = (
+                "🛡️ SL Management:\n"
+                "1. Move to breakeven at +1xATR ({:.2f})\n"
+                "2. Trail by 0.5xATR after T1\n"
+                "3. Close 50% at T2".format(entry + atr)
+            )
+
+            rr_ratio = "1:{:.1f}-1:{:.1f}".format(
+                (target2-entry)/abs(entry-initial_sl),
+                (target3-entry)/abs(entry-initial_sl)
+            )
+
+            verdict = f"🚀 LONG (1:3-1:5 RR) | Confidence: {confidence:.0%}"
+
+        # SHORT Trade Logic  
+        elif bearish_score >= self.min_bearish_score:
+            position_type = "SHORT"
+            entry = current_price * 1.003    # Limit entry 0.3% above current
+            initial_sl = max(
+                current_price * 1.015,       # 1.5% stop loss
+                resistance * 1.005,          # Or just above resistance
+                entry + (atr * 1.5)          # Or 1.5x ATR
+            )
+
+            # Fibonacci-based targets
+            target1 = entry - (atr * 1.5)    # 1.5x ATR (1:1 RR)
+            target2 = entry - (atr * 3)      # 3x ATR (1:3 RR)
+            target3 = entry - (atr * 5)      # 5x ATR (1:5 RR)
+
+            # Dynamic SL Management
+            sl_management = (
+                "🛡️ SL Management:\n"
+                "1. Move to breakeven at -1xATR ({:.2f})\n"
+                "2. Trail by 0.5xATR after T1\n"
+                "3. Close 50% at T2".format(entry - atr)
+            )
+
+            rr_ratio = "1:{:.1f}-1:{:.1f}".format(
+                abs((entry-target2)/(initial_sl-entry)),
+                abs((entry-target3)/(initial_sl-entry))
+            )
+
+            verdict = f"🔻 SHORT (1:3-1:5 RR) | Confidence: {confidence:.0%}"
+
+        # Format output
+        analysis = self.format_analysis(
+            df=df,
+            current_price=current_price,
+            position_type=position_type,
+            atr=atr,
+            entry=entry,
+            targets=[target1, target2, target3],
+            stop_loss=initial_sl,
+            sl_management=sl_management,
+            rr_ratio=rr_ratio,
+            bullish_score=bullish_score,
+            bearish_score=bearish_score
+        )
+
+        return {
+            'verdict': verdict,
+            'analysis': analysis,
+            'entry': entry,
+            'targets': [target1, target2, target3],
+            'stop_loss': initial_sl,
+            'position_type': position_type,
+            'confidence': confidence
+        }
+
+    def format_analysis(self, df: pd.DataFrame, current_price: float, position_type: str,
+                      atr: float, entry: float, targets: List[float], stop_loss: float,
+                      sl_management: str, rr_ratio: str, bullish_score: float,
+                      bearish_score: float) -> str:
+        """Format the analysis output with rich formatting"""
+        symbol = df['symbol'].iloc[-1]
+        rsi = df['RSI_14'].iloc[-1]
+        stoch_rsi = f"K: {df['STOCHRSIk_14_14_3_3'].iloc[-1]:.1f}, D: {df['STOCHRSId_14_14_3_3'].iloc[-1]:.1f}"
+        divergence = self.detect_divergence(df)
+        structure = self.detect_market_structure(df)
+        candle = self.detect_candle_pattern(df)
+
+        # Support/Resistance
+        support = df['low'].rolling(10).min().iloc[-1]
+        resistance = df['high'].rolling(10).max().iloc[-1]
+
+        # Fibonacci Levels
+        fib_levels, _ = self.calculate_frvp(df)
+        fib_618 = fib_levels['0.618']
+
+        # Create visual risk-reward profile
+        rr_visual = self.create_rr_visual(
+            entry=entry,
+            stop_loss=stop_loss,
+            targets=targets,
+            current_price=current_price
+        )
+
+        # Build message with proper markdown escaping
+        message = f"""
+📈 {symbol} {DEFAULT_TIMEFRAME.upper()} TRADE ANALYSIS 📉
+──────────────────────────────────
+📊 Price Action: {current_price:.2f} 
+   Support: {support:.2f} | Resistance: {resistance:.2f}
+   Structure: {structure} | Candle: {candle}
+📉 Momentum:
+   RSI: {rsi:.1f} | StochRSI: {stoch_rsi}
+   Divergence: {divergence}
+📊 Trend:
+   EMAs: 10={df['EMA_10'].iloc[-1]:.2f} | 20={df['EMA_20'].iloc[-1]:.2f}
+         50={df['EMA_50'].iloc[-1]:.2f} | 200={df['EMA_200'].iloc[-1]:.2f}
+   VWAP: {df['VWAP_D'].iloc[-1]:.2f} | Volume: {'↑' if df['volume'].iloc[-1] > df['volume'].rolling(5).mean().iloc[-1] else '↓'}
+💎 Key Levels:
+   Fib 0.618: {fib_618:.2f} | ATR(14): {atr:.2f}
+🔍 Signal Scores:
+   Bullish: {bullish_score:.1f}/15 | Bearish: {bearish_score:.1f}/15
+{rr_visual}
+🎯 Trade Verdict: {position_type if position_type else 'NO TRADE'}
+{self.generate_verdict_details(entry, targets, stop_loss, rr_ratio)}
+{sl_management if sl_management else ''}
+──────────────────────────────────
+🔄 Last Updated: {datetime.now().strftime('%Y-%m-%d %H:%M')}
+"""
+        return message
+
+    def create_rr_visual(self, entry: float, stop_loss: float, 
+                        targets: List[float], current_price: float) -> str:
+        """Create visual risk-reward profile"""
+        if entry == current_price:  # No trade
+            return ""
+
+        is_long = entry < targets[0]
+        price_levels = sorted([stop_loss, entry] + targets)
+        min_level = price_levels[0]
+        max_level = price_levels[-1]
+        range_size = max_level - min_level
+
+        # Normalize levels for visualization
+        norm_levels = {
+            'SL': (stop_loss - min_level) / range_size * 50,
+            'Entry': (entry - min_level) / range_size * 50,
+            'T1': (targets[0] - min_level) / range_size * 50,
+            'T2': (targets[1] - min_level) / range_size * 50,
+            'T3': (targets[2] - min_level) / range_size * 50
+        }
+
+        # Create visual bars
+        visual = [" "] * 51
+        for name, pos in norm_levels.items():
+            idx = min(int(round(pos)), 50)
+            visual[idx] = '◎' if name == 'Entry' else '⚡' if name == 'SL' else '★'
+
+        # Add labels
+        labels = [
+            f"SL: {stop_loss:.2f}",
+            f"Entry: {entry:.2f}",
+            f"T1: {targets[0]:.2f}",
+            f"T2: {targets[1]:.2f}",
+            f"T3: {targets[2]:.2f}"
+        ]
+
+        return f"""
+Risk-Reward Profile:
+[{''.join(visual)}]
+{' | '.join(labels)}
+"""
+
+    def generate_verdict_details(self, entry: float, targets: List[float], 
+                               stop_loss: float, rr_ratio: str) -> str:
+        """Generate detailed trade parameters"""
+        if entry == targets[0]:  # No trade
+            return "No strong signals detected. Waiting for better setup."
+
+        return f"""
+🎯 Entry Zone: {entry:.2f} (Limit)
+🎯 Targets:
+   T1: {targets[0]:.2f} ({abs((targets[0]/entry-1)*100):.1f}%)
+   T2: {targets[1]:.2f} ({abs((targets[1]/entry-1)*100):.1f}%)
+   T3: {targets[2]:.2f} ({abs((targets[2]/entry-1)*100):.1f}%)
+🛑 Stop Loss: {stop_loss:.2f} ({abs((stop_loss/entry-1)*100):.1f}%)
+💰 Projected RR: {rr_ratio}
+"""
+
+    @staticmethod
+    def sanitize_markdown(text: str) -> str:
+        """Escape special characters for Markdown"""
+        escape_chars = '_*[]()~`>#+-=|{}.!'
+        return ''.join(f'\\{char}' if char in escape_chars else char for char in text)
+
+    async def analyze_symbol(self, symbol: str) -> str:
+        """Complete analysis of a symbol"""
+        try:
+            # Fetch and process data
+            data = await self.fetch_market_data(symbol)
+            df = data['df']
+            current_price = df['close'].iloc[-1]
+
+            # Calculate signal scores
+            bullish_score, bearish_score = self.calculate_signal_scores(df, data)
+
+            # Support/Resistance
+            support = df['low'].rolling(10).min().iloc[-1]
+            resistance = df['high'].rolling(10).max().iloc[-1]
+
+            # Generate verdict
+            trade = self.generate_verdict(
+                df=df,
+                current_price=current_price,
+                support=support,
+                resistance=resistance,
+                bullish_score=bullish_score,
+                bearish_score=bearish_score
+            )
+
+            # Return the analysis without markdown escaping
+            return trade['analysis']
+        except Exception as e:
+            logging.error(f"Analysis error for {symbol}: {e}")
+            return f"❌ Error analyzing {symbol}: {str(e)}"
+
+async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    """Handler for /start command"""
+    keyboard = [
+        [InlineKeyboardButton("BTC/USDT", callback_data="BTCUSDT"),
+         InlineKeyboardButton("ETH/USDT", callback_data="ETHUSDT")],
+        [InlineKeyboardButton("SOL/USDT", callback_data="SOLUSDT"),
+         InlineKeyboardButton("XRP/USDT", callback_data="XRPUSDT")],
+        [InlineKeyboardButton("Custom Pair", callback_data="CUSTOM")]
+    ]
+    await update.message.reply_text(
+        'Select cryptocurrency pair or choose custom:',
+        reply_markup=InlineKeyboardMarkup(keyboard)
+    )
+
+async def handle_button(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    """Handle button presses"""
+    query = update.callback_query
+    await query.answer()
+
+    if query.data == "CUSTOM":
+        await query.edit_message_text("Please send the trading pair in format: BTCUSDT")
+        return
+
+    symbol = query.data
+    await query.edit_message_text(f"🔍 Analyzing {symbol}...")
+
+    try:
+        bot = TradingBot()
+        analysis = await bot.analyze_symbol(symbol)
+        await query.edit_message_text(analysis)
+    except Exception as e:
+        await query.edit_message_text(f"❌ Error analyzing {symbol}: {str(e)}")
+
+async def handle_message(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    """Handle custom pair messages"""
+    symbol = update.message.text.upper().strip()
+
+    # Validate pair format
+    if len(symbol) < 5 or not symbol.endswith(('USDT', 'BTC', 'ETH', 'BNB')):
+        await update.message.reply_text("❌ Invalid format. Please use format like: BTCUSDT")
+        return
+
+    await update.message.reply_text(f"🔍 Analyzing {symbol}...")
+
+    try:
+        bot = TradingBot()
+        analysis = await bot.analyze_symbol(symbol)
+
+        # Split long messages
+        if len(analysis) > 4096:
+            parts = [analysis[i:i+4096] for i in range(0, len(analysis), 4096)]
+            for part in parts:
+                await update.message.reply_text(part)
+        else:
+            await update.message.reply_text(analysis)
+    except Exception as e:
+        await update.message.reply_text(f"❌ Error analyzing {symbol}: {str(e)}")
+
+def main():
+    """Start the bot"""
+    try:
+        # Create application
+        app = Application.builder().token(TELEGRAM_BOT_TOKEN).build()
+
+        # Add handlers
+        app.add_handler(CommandHandler('start', start))
+        app.add_handler(CallbackQueryHandler(handle_button))
+        app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, handle_message))
+
+        logging.info("Bot is running...")
+        app.run_polling()
+    except Exception as e:
+        logging.error(f"Failed to start bot: {str(e)}")
+
+if __name__ == "__main__":
+    main()

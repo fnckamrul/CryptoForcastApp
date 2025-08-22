@@ -15,6 +15,7 @@ import {
 import { getComprehensiveMarketData } from "./marketData";
 import { VolumeTracker } from "./volumeTracker";
 import { CoinResearcher } from "./coinResearch";
+import { TechnicalAnalyzer } from "./technicalAnalysis";
 
 export async function registerRoutes(app: Express): Promise<Server> {
   
@@ -243,6 +244,88 @@ export async function registerRoutes(app: Express): Promise<Server> {
       res.json(research);
     } catch (error) {
       res.status(500).json({ message: "Failed to research coin" });
+    }
+  });
+
+  // Technical Analysis Routes
+  app.get("/api/technical-analysis/:symbol", async (req, res) => {
+    try {
+      const { symbol } = req.params;
+      const technicalAnalyzer = new TechnicalAnalyzer();
+      const analysis = await technicalAnalyzer.analyzeCoin(symbol.toUpperCase());
+      
+      res.json(analysis);
+    } catch (error: any) {
+      res.status(500).json({ 
+        message: "Failed to analyze coin", 
+        error: error?.message || 'Unknown error'
+      });
+    }
+  });
+
+  // Batch technical analysis endpoint
+  app.get("/api/technical-analysis", async (req, res) => {
+    try {
+      const { symbols } = req.query;
+      const technicalAnalyzer = new TechnicalAnalyzer();
+      
+      let symbolArray: string[];
+      if (!symbols) {
+        // Default symbols for analysis
+        symbolArray = ['BTC', 'ETH', 'SOL', 'ADA', 'MATIC', 'LINK'];
+      } else {
+        symbolArray = (symbols as string).split(',').map(s => s.trim().toUpperCase());
+      }
+      
+      // Analyze coins in parallel
+      const analyses = await Promise.allSettled(
+        symbolArray.map(async (symbol) => {
+          try {
+            const analysis = await technicalAnalyzer.analyzeCoin(symbol);
+            return { symbol, analysis, status: 'success' };
+          } catch (error: any) {
+            return { 
+              symbol, 
+              error: error?.message || 'Analysis failed', 
+              status: 'error' 
+            };
+          }
+        })
+      );
+      
+      const successful = analyses
+        .filter(result => result.status === 'fulfilled' && result.value.status === 'success')
+        .map(result => (result as PromiseFulfilledResult<any>).value.analysis);
+        
+      const failed = analyses
+        .filter(result => result.status === 'fulfilled' && result.value.status === 'error')
+        .map(result => (result as PromiseFulfilledResult<any>).value);
+      
+      const summary = {
+        totalAnalyzed: successful.length,
+        longSignals: successful.filter(a => a.decision === 'LONG').length,
+        shortSignals: successful.filter(a => a.decision === 'SHORT').length,
+        noTradeSignals: successful.filter(a => a.decision === 'NO_TRADE').length,
+        averageConfidence: successful.length > 0 
+          ? successful.reduce((sum, a) => sum + a.confidence, 0) / successful.length 
+          : 0,
+        topSignals: successful
+          .filter(a => a.decision !== 'NO_TRADE')
+          .sort((a, b) => b.confidence - a.confidence)
+          .slice(0, 5),
+        errors: failed
+      };
+      
+      res.json({
+        summary,
+        analyses: successful,
+        timestamp: new Date()
+      });
+    } catch (error: any) {
+      res.status(500).json({ 
+        message: "Failed to perform technical analysis", 
+        error: error?.message || 'Unknown error'
+      });
     }
   });
 
