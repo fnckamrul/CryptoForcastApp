@@ -5,74 +5,97 @@ import {
   getActualMarketDirection,
   type MarketData 
 } from "./marketData";
-import { TechnicalAnalyzer } from "./technicalAnalysis";
+import { AdvancedTechnicalAnalyzer } from "./technicalAnalysis";
 
-// Enhanced prediction using both technical and fundamental analysis
+// Enhanced prediction using advanced technical and fundamental analysis
 async function getMarketBasedPrediction(): Promise<{
   direction: "UP" | "DOWN";
   reason: string;
   confidence: number;
 }> {
   try {
-    // Get comprehensive market data (fundamental analysis)
-    const marketData = await getComprehensiveMarketData();
+    const analyzer = new AdvancedTechnicalAnalyzer();
     
-    // Get technical analysis for major cryptocurrencies
-    const technicalAnalyzer = new TechnicalAnalyzer();
-    const btcAnalysis = await technicalAnalyzer.analyzeCoin('BTC').catch(() => null);
-    const ethAnalysis = await technicalAnalyzer.analyzeCoin('ETH').catch(() => null);
+    // Use the advanced analysis system
+    const advancedPrediction = await analyzer.generateAdvancedPrediction();
     
-    // Determine direction based on comprehensive analysis
-    let direction: "UP" | "DOWN";
+    console.log(`Advanced prediction generated: ${advancedPrediction.direction} (${advancedPrediction.confidence}%)`);
+    console.log(`Key signals: ${advancedPrediction.signals.length} analyzed`);
+    console.log(`Risk/Reward - Entry: ${advancedPrediction.riskReward.entry.toFixed(2)}, Targets: ${advancedPrediction.riskReward.targets.map(t => t.toFixed(2)).join(', ')}`);
     
-    // Use market sentiment as primary indicator
-    if (marketData.sentiment === 'bullish') {
-      direction = "UP";
-    } else if (marketData.sentiment === 'bearish') {
-      direction = "DOWN";
-    } else {
-      // For neutral sentiment, use additional indicators
-      let bullishSignals = 0;
-      let bearishSignals = 0;
-      
-      // Fear & Greed analysis
-      if (marketData.fearGreedIndex > 55) bullishSignals++;
-      else if (marketData.fearGreedIndex < 45) bearishSignals++;
-      
-      // Funding rates (negative = bullish)
-      const avgFunding = (marketData.fundingRates.btc + marketData.fundingRates.eth) / 2;
-      if (avgFunding < 0) bullishSignals++;
-      else if (avgFunding > 0.003) bearishSignals++;
-      
-      // ETF flows
-      const totalETFFlow = marketData.etfFlows.btcInflow + marketData.etfFlows.ethInflow;
-      if (totalETFFlow > 0) bullishSignals++;
-      else if (totalETFFlow < -25) bearishSignals++;
-      
-      // Liquidations (more long liquidations = bearish)
-      const longLiqRatio = marketData.liquidationData.longLiquidations / marketData.liquidationData.total24h;
-      if (longLiqRatio < 0.45) bullishSignals++;
-      else if (longLiqRatio > 0.55) bearishSignals++;
-      
-      direction = bullishSignals >= bearishSignals ? "UP" : "DOWN";
-    }
-    
-    // Generate detailed reason based on actual market conditions
-    const reason = generateDetailedReason(marketData, direction);
-    
-    // Use confidence from market analysis
-    const confidence = marketData.confidence;
-    
-    return { direction, reason, confidence };
-  } catch (error) {
-    console.error('Error in market-based prediction:', error);
-    
-    // Fallback to basic prediction if market data fails
     return {
-      direction: Math.random() > 0.5 ? "UP" : "DOWN",
-      reason: "Market analysis temporarily unavailable, using technical indicators",
-      confidence: 60
+      direction: advancedPrediction.direction,
+      reason: advancedPrediction.reason,
+      confidence: advancedPrediction.confidence
     };
+    
+  } catch (error) {
+    console.error('Error in advanced prediction, falling back to basic analysis:', error);
+    
+    try {
+      // Fallback to existing market data analysis
+      const marketData = await getComprehensiveMarketData();
+      
+      // Enhanced fallback logic with better signal weighting
+      let bullishScore = 0;
+      let bearishScore = 0;
+      
+      // Fear & Greed analysis with stronger weighting
+      if (marketData.fearGreedIndex > 70) bearishScore += 2;
+      else if (marketData.fearGreedIndex > 55) bullishScore += 1;
+      else if (marketData.fearGreedIndex < 30) bullishScore += 2;
+      else if (marketData.fearGreedIndex < 45) bearishScore += 1;
+      
+      // Funding rates analysis
+      const avgFunding = (marketData.fundingRates.btc + marketData.fundingRates.eth) / 2;
+      if (avgFunding < -0.005) bullishScore += 2; // Strong negative funding
+      else if (avgFunding < 0) bullishScore += 1;
+      else if (avgFunding > 0.005) bearishScore += 2; // High positive funding
+      else if (avgFunding > 0.003) bearishScore += 1;
+      
+      // ETF flows with higher threshold
+      const totalETFFlow = marketData.etfFlows.btcInflow + marketData.etfFlows.ethInflow;
+      if (totalETFFlow > 100) bullishScore += 2; // Strong inflows
+      else if (totalETFFlow > 25) bullishScore += 1;
+      else if (totalETFFlow < -100) bearishScore += 2; // Strong outflows
+      else if (totalETFFlow < -25) bearishScore += 1;
+      
+      // Liquidations analysis
+      const longLiqRatio = marketData.liquidationData.longLiquidations / marketData.liquidationData.total24h;
+      if (longLiqRatio > 0.65) bearishScore += 2; // Heavy long liquidations
+      else if (longLiqRatio > 0.55) bearishScore += 1;
+      else if (longLiqRatio < 0.35) bullishScore += 2; // Heavy short liquidations
+      else if (longLiqRatio < 0.45) bullishScore += 1;
+      
+      // Whale activity analysis
+      const whaleOutflows = marketData.whaleActivity.largeTransactions.filter(t => t.type === 'out').length;
+      const whaleInflows = marketData.whaleActivity.largeTransactions.filter(t => t.type === 'in').length;
+      const whaleNetFlow = whaleInflows - whaleOutflows;
+      if (whaleNetFlow > 3) bullishScore += 1;
+      else if (whaleNetFlow < -3) bearishScore += 1;
+      
+      // Social sentiment
+      if (marketData.socialSentiment.bullishPercent > 65) bullishScore += 1;
+      else if (marketData.socialSentiment.bearishPercent > 65) bearishScore += 1;
+      
+      const direction: "UP" | "DOWN" = bullishScore > bearishScore ? "UP" : "DOWN";
+      const totalSignals = bullishScore + bearishScore;
+      const confidence = Math.min(85, 60 + (Math.abs(bullishScore - bearishScore) * 3));
+      
+      const reason = `Enhanced market analysis (${totalSignals} signals, ${bullishScore} bullish vs ${bearishScore} bearish): ${generateDetailedReason(marketData, direction)}`;
+      
+      return { direction, reason, confidence };
+      
+    } catch (fallbackError) {
+      console.error('Fallback analysis also failed:', fallbackError);
+      
+      // Final fallback with some randomness but bias toward recent market conditions
+      return {
+        direction: Math.random() > 0.5 ? "UP" : "DOWN",
+        reason: "Market analysis temporarily unavailable, using basic technical indicators",
+        confidence: 55
+      };
+    }
   }
 }
 

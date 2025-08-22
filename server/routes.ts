@@ -11,11 +11,12 @@ import {
   generateDailyPrediction,
   checkDailyAccuracy,
   generateMonthlyReport
-} from "./enhancedScheduler";
+} from "./scheduler";
 import { getComprehensiveMarketData } from "./marketData";
 import { VolumeTracker } from "./volumeTracker";
 import { CoinResearcher } from "./coinResearch";
-import { TechnicalAnalyzer } from "./technicalAnalysis";
+import { AdvancedTechnicalAnalyzer } from "./technicalAnalysis";
+import { RealDataIntegration } from "./realDataIntegration";
 
 export async function registerRoutes(app: Express): Promise<Server> {
   
@@ -247,85 +248,103 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
-  // Technical Analysis Routes
-  app.get("/api/technical-analysis/:symbol", async (req, res) => {
+  // Enhanced Technical Analysis endpoint with real data
+  app.get("/api/enhanced-technical-analysis", async (req, res) => {
     try {
-      const { symbol } = req.params;
-      const technicalAnalyzer = new TechnicalAnalyzer();
-      const analysis = await technicalAnalyzer.analyzeCoin(symbol.toUpperCase());
+      const analyzer = new AdvancedTechnicalAnalyzer();
       
-      res.json(analysis);
-    } catch (error: any) {
+      // Get comprehensive technical analysis
+      const advancedPrediction = await analyzer.generateAdvancedPrediction();
+      
+      res.json({
+        prediction: advancedPrediction,
+        timestamp: new Date().toISOString()
+      });
+    } catch (error) {
+      console.error('Error in enhanced technical analysis:', error);
       res.status(500).json({ 
-        message: "Failed to analyze coin", 
-        error: error?.message || 'Unknown error'
+        error: 'Enhanced technical analysis failed',
+        prediction: {
+          direction: "UP",
+          reason: "Analysis temporarily unavailable",
+          confidence: 50,
+          signals: [],
+          riskReward: { entry: 0, targets: [], stopLoss: 0 }
+        }
       });
     }
   });
 
-  // Batch technical analysis endpoint
-  app.get("/api/technical-analysis", async (req, res) => {
+  // Real market data endpoint with economic context
+  app.get("/api/enhanced-market-data", async (req, res) => {
     try {
-      const { symbols } = req.query;
-      const technicalAnalyzer = new TechnicalAnalyzer();
-      
-      let symbolArray: string[];
-      if (!symbols) {
-        // Default symbols for analysis
-        symbolArray = ['BTC', 'ETH', 'SOL', 'ADA', 'MATIC', 'LINK'];
-      } else {
-        symbolArray = (symbols as string).split(',').map(s => s.trim().toUpperCase());
-      }
-      
-      // Analyze coins in parallel
-      const analyses = await Promise.allSettled(
-        symbolArray.map(async (symbol) => {
-          try {
-            const analysis = await technicalAnalyzer.analyzeCoin(symbol);
-            return { symbol, analysis, status: 'success' };
-          } catch (error: any) {
-            return { 
-              symbol, 
-              error: error?.message || 'Analysis failed', 
-              status: 'error' 
-            };
-          }
-        })
-      );
-      
-      const successful = analyses
-        .filter(result => result.status === 'fulfilled' && result.value.status === 'success')
-        .map(result => (result as PromiseFulfilledResult<any>).value.analysis);
-        
-      const failed = analyses
-        .filter(result => result.status === 'fulfilled' && result.value.status === 'error')
-        .map(result => (result as PromiseFulfilledResult<any>).value);
-      
-      const summary = {
-        totalAnalyzed: successful.length,
-        longSignals: successful.filter(a => a.decision === 'LONG').length,
-        shortSignals: successful.filter(a => a.decision === 'SHORT').length,
-        noTradeSignals: successful.filter(a => a.decision === 'NO_TRADE').length,
-        averageConfidence: successful.length > 0 
-          ? successful.reduce((sum, a) => sum + a.confidence, 0) / successful.length 
-          : 0,
-        topSignals: successful
-          .filter(a => a.decision !== 'NO_TRADE')
-          .sort((a, b) => b.confidence - a.confidence)
-          .slice(0, 5),
-        errors: failed
-      };
+      const [marketData, economicData, cryptoMarketData] = await Promise.all([
+        getComprehensiveMarketData(),
+        RealDataIntegration.getEconomicIndicators(),
+        RealDataIntegration.getCryptoMarketData()
+      ]);
       
       res.json({
-        summary,
-        analyses: successful,
-        timestamp: new Date()
+        marketData,
+        economicContext: {
+          cpi: economicData.cpiData,
+          nfp: economicData.nfpData,
+          fedRate: economicData.fedFundsRate,
+          unemployment: economicData.unemploymentRate,
+          gdpGrowth: economicData.gdpGrowth,
+          pmi: economicData.pmi,
+          retailSales: economicData.retailSales
+        },
+        cryptoGlobalData: cryptoMarketData,
+        timestamp: new Date().toISOString()
       });
-    } catch (error: any) {
-      res.status(500).json({ 
-        message: "Failed to perform technical analysis", 
-        error: error?.message || 'Unknown error'
+    } catch (error) {
+      console.error('Error fetching enhanced market data:', error);
+      res.status(500).json({ error: 'Enhanced market data fetch failed' });
+    }
+  });
+
+  // Real Bitcoin OHLCV data endpoint
+  app.get("/api/bitcoin-data", async (req, res) => {
+    try {
+      const { interval = '4h', limit = '200' } = req.query;
+      const ohlcvData = await RealDataIntegration.getBitcoinOHLCV(interval as string, parseInt(limit as string));
+      
+      res.json({
+        symbol: 'BTCUSDT',
+        interval,
+        limit: ohlcvData.length,
+        data: ohlcvData,
+        currentPrice: ohlcvData[ohlcvData.length - 1]?.close || 0,
+        timestamp: new Date().toISOString()
       });
+    } catch (error) {
+      console.error('Error fetching Bitcoin data:', error);
+      res.status(500).json({ error: 'Failed to fetch Bitcoin data' });
+    }
+  });
+
+  // Economic calendar events endpoint
+  app.get("/api/economic-calendar", async (req, res) => {
+    try {
+      const calendarEvents = await RealDataIntegration.getMarketCalendarEvents();
+      const economicData = await RealDataIntegration.getEconomicIndicators();
+      
+      res.json({
+        todaysEvents: calendarEvents,
+        currentIndicators: {
+          cpi: economicData.cpiData,
+          nfp: economicData.nfpData,
+          fedRate: economicData.fedFundsRate,
+          unemployment: economicData.unemploymentRate,
+          gdp: economicData.gdpGrowth,
+          pmi: economicData.pmi
+        },
+        timestamp: new Date().toISOString()
+      });
+    } catch (error) {
+      console.error('Error fetching economic calendar:', error);
+      res.status(500).json({ error: 'Failed to fetch economic calendar' });
     }
   });
 

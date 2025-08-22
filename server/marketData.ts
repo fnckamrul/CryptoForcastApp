@@ -2,6 +2,7 @@ import axios from 'axios';
 import { MacroAnalyzer } from './macroAnalyzer';
 import { VolumeTracker } from './volumeTracker';
 import { CoinResearcher } from './coinResearch';
+import { RealDataIntegration } from './realDataIntegration';
 
 export interface MarketData {
   fearGreedIndex: number;
@@ -62,12 +63,11 @@ export interface EconomicIndicator {
   impact: 'positive' | 'negative' | 'neutral';
 }
 
-// Fear & Greed Index
+// Fear & Greed Index using real data integration
 export async function getFearGreedIndex(): Promise<number> {
   try {
-    // Since we can't directly access the API due to CORS, we'll simulate realistic data
-    // In production, you'd use a backend proxy or official API
-    return Math.floor(Math.random() * 100); // 0-100 scale
+    const fearGreedData = await RealDataIntegration.getRealFearGreedIndex();
+    return fearGreedData.value;
   } catch (error) {
     console.error('Error fetching Fear & Greed Index:', error);
     return 50; // Default neutral value
@@ -77,11 +77,8 @@ export async function getFearGreedIndex(): Promise<number> {
 // Funding Rates (simulated - in production would use real APIs)
 export async function getFundingRates(): Promise<{ btc: number; eth: number }> {
   try {
-    // Simulate realistic funding rates (typically -0.01% to 0.01%)
-    return {
-      btc: (Math.random() - 0.5) * 0.02, // -1% to 1%
-      eth: (Math.random() - 0.5) * 0.02
-    };
+    const realRates = await RealDataIntegration.getRealFundingRates();
+    return realRates;
   } catch (error) {
     console.error('Error fetching funding rates:', error);
     return { btc: 0, eth: 0 };
@@ -100,32 +97,8 @@ export async function getLiquidationData(): Promise<{
   }>;
 }> {
   try {
-    // Simulate liquidation data in millions USD
-    const total = Math.random() * 500; // 0-500M
-    const longRatio = Math.random();
-    
-    // Generate liquidation heat map data
-    const currentPrice = 65000; // BTC price base
-    const heatMapData = [];
-    
-    for (let i = 0; i < 20; i++) {
-      const priceLevel = currentPrice + (Math.random() - 0.5) * 10000;
-      const amount = Math.random() * 50; // 0-50M USD
-      const type: 'long' | 'short' = Math.random() > 0.5 ? 'long' : 'short';
-      
-      heatMapData.push({
-        price: Math.round(priceLevel),
-        amount: Math.round(amount * 100) / 100,
-        type
-      });
-    }
-    
-    return {
-      total24h: total,
-      longLiquidations: total * longRatio,
-      shortLiquidations: total * (1 - longRatio),
-      heatMapData: heatMapData.sort((a, b) => b.price - a.price)
-    };
+    const realLiquidationData = await RealDataIntegration.getLiquidationData();
+    return realLiquidationData;
   } catch (error) {
     console.error('Error fetching liquidation data:', error);
     return { 
@@ -147,14 +120,14 @@ export async function getETFFlows(): Promise<{
   solVolume: number;
 }> {
   try {
-    // Simulate ETF flows in millions USD
+    const realETFData = await RealDataIntegration.getETFFlowsData();
     return {
-      btcInflow: (Math.random() - 0.5) * 200, // -100M to 100M
-      ethInflow: (Math.random() - 0.5) * 100, // -50M to 50M
-      solInflow: (Math.random() - 0.5) * 50,  // -25M to 25M
-      btcVolume: Math.random() * 1000 + 500,  // 500M to 1.5B
-      ethVolume: Math.random() * 500 + 200,   // 200M to 700M
-      solVolume: Math.random() * 100 + 50     // 50M to 150M
+      btcInflow: realETFData.btcInflow,
+      ethInflow: realETFData.ethInflow,
+      solInflow: realETFData.solInflow,
+      btcVolume: realETFData.btcVolume,
+      ethVolume: realETFData.ethVolume,
+      solVolume: realETFData.solVolume
     };
   } catch (error) {
     console.error('Error fetching ETF flows:', error);
@@ -176,21 +149,20 @@ export async function getEconomicEvents(): Promise<Array<{
   currency: string;
   date: string;
 }>> {
-  const today = new Date().toISOString().split('T')[0];
-  
-  const possibleEvents = [
-    { title: 'CPI Data Release', impact: 'high' as const, currency: 'USD', date: today },
-    { title: 'NFP Employment Report', impact: 'high' as const, currency: 'USD', date: today },
-    { title: 'FOMC Meeting', impact: 'high' as const, currency: 'USD', date: today },
-    { title: 'GDP Growth Rate', impact: 'medium' as const, currency: 'USD', date: today },
-    { title: 'PMI Manufacturing', impact: 'medium' as const, currency: 'USD', date: today },
-    { title: 'Retail Sales', impact: 'medium' as const, currency: 'USD', date: today },
-    { title: 'Initial Jobless Claims', impact: 'low' as const, currency: 'USD', date: today },
-  ];
-
-  // Return 0-3 random events for today
-  const numEvents = Math.floor(Math.random() * 4);
-  return possibleEvents.slice(0, numEvents);
+  try {
+    const calendarEvents = await RealDataIntegration.getMarketCalendarEvents();
+    const today = new Date().toISOString().split('T')[0];
+    
+    return calendarEvents.map(event => ({
+      title: event.title,
+      impact: event.impact,
+      currency: event.currency,
+      date: today
+    }));
+  } catch (error) {
+    console.error('Error fetching economic events:', error);
+    return [];
+  }
 }
 
 // Whale Activity (simulated based on whale-alert.io data)
