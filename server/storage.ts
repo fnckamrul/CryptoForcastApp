@@ -78,6 +78,7 @@ export class MemStorage implements IStorage {
     const prediction: Prediction = {
       ...insertPrediction,
       id,
+      confidence: insertPrediction.confidence ?? 50,
       createdAt: new Date(),
     };
     this.predictions.set(insertPrediction.date, prediction);
@@ -141,6 +142,13 @@ export class MemStorage implements IStorage {
     const report: MonthlyReport = {
       ...insertReport,
       id,
+      totalPredictions: insertReport.totalPredictions ?? 0,
+      correctPredictions: insertReport.correctPredictions ?? 0,
+      accuracy: insertReport.accuracy ?? 0,
+      upAccuracy: insertReport.upAccuracy ?? 0,
+      downAccuracy: insertReport.downAccuracy ?? 0,
+      currentStreak: insertReport.currentStreak ?? 0,
+      bestStreak: insertReport.bestStreak ?? 0,
       createdAt: new Date(),
     };
     this.monthlyReports.set(insertReport.month, report);
