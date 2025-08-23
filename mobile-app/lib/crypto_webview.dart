@@ -15,7 +15,7 @@ class _CryptoWebViewState extends State<CryptoWebView> {
   bool _hasError = false;
   
   // Replace with your actual Replit app URL
-  static const String replitAppUrl = 'https://11fd417d-408e-48a2-8e51-0f501e750bf4-00-34jo5ncmqw0hd.sisko.replit.dev';
+  static const String replitAppUrl = 'https://482693f9-5b6e-4513-a48d-522b953655ca-00-34jo5ncmqw0hd.depon82465.replit.dev';
 
   @override
   void initState() {
