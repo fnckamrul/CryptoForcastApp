@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'crypto_webview.dart';
+import 'package:provider/provider.dart';
+import 'screens/dashboard_screen.dart';
+import 'providers/dashboard_provider.dart';
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
@@ -20,20 +22,32 @@ class CryptoForecastApp extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return MaterialApp(
-      title: 'Crypto Forecast Pro',
-      theme: ThemeData(
-        primarySwatch: Colors.green,
-        brightness: Brightness.dark,
-        scaffoldBackgroundColor: const Color(0xFF0F172A),
-        appBarTheme: const AppBarTheme(
-          backgroundColor: Color(0xFF0F172A),
-          elevation: 0,
-          systemOverlayStyle: SystemUiOverlayStyle.light,
+    return MultiProvider(
+      providers: [
+        ChangeNotifierProvider(create: (_) => DashboardProvider()),
+      ],
+      child: MaterialApp(
+        title: 'Crypto Forecast Pro',
+        theme: ThemeData(
+          primarySwatch: Colors.green,
+          brightness: Brightness.dark,
+          scaffoldBackgroundColor: const Color(0xFF0F172A),
+          appBarTheme: const AppBarTheme(
+            backgroundColor: Color(0xFF0F172A),
+            elevation: 0,
+            systemOverlayStyle: SystemUiOverlayStyle.light,
+          ),
+          cardTheme: const CardTheme(
+            color: Color(0xFF1E293B),
+            elevation: 0,
+          ),
+          dividerTheme: const DividerThemeData(
+            color: Color(0xFF334155),
+          ),
         ),
+        debugShowCheckedModeBanner: false,
+        home: const DashboardScreen(),
       ),
-      debugShowCheckedModeBanner: false,
-      home: const CryptoWebView(),
     );
   }
 }

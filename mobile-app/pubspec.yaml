@@ -1,5 +1,5 @@
 name: crypto_forecast_pro
-description: A Flutter crypto forecast mobile application
+description: A cross-platform Flutter crypto forecast application
 publish_to: 'none'
 version: 1.0.0+1
 
@@ -10,9 +10,25 @@ environment:
 dependencies:
   flutter:
     sdk: flutter
-  webview_flutter: ^4.4.1
-  connectivity_plus: ^5.0.1
+  # HTTP client for API calls
+  http: ^1.1.0
+  dio: ^5.3.2
+  
+  # State management and utilities
+  provider: ^6.1.1
   shared_preferences: ^2.2.2
+  
+  # UI components
+  flutter_svg: ^2.0.9
+  cached_network_image: ^3.3.0
+  
+  # Charts and visualization
+  fl_chart: ^0.65.0
+  
+  # Date and time utilities
+  intl: ^0.19.0
+  
+  # App icons
   flutter_launcher_icons: ^0.13.1
 
 dev_dependencies:
@@ -26,8 +42,26 @@ flutter:
   assets:
     - assets/
 
+# Enable web, desktop, and mobile platforms
+platforms:
+  android:
+  ios:
+  web:
+  windows:
+  macos:
+  linux:
+
 flutter_launcher_icons:
   android: "launcher_icon"
   ios: true
+  web:
+    generate: true
+    image_path: "assets/icon.png"
+  windows:
+    generate: true
+    image_path: "assets/icon.png"
+  macos:
+    generate: true
+    image_path: "assets/icon.png"
   image_path: "assets/icon.png"
   min_sdk_android: 21
