@@ -2,6 +2,7 @@ workflows:
   android-workflow:
     name: Android Workflow
     max_build_duration: 120
+    working_directory: mobile-app
     environment:
       android_signing:
         - keystore_reference
@@ -16,33 +17,28 @@ workflows:
     scripts:
       - name: Set up local.properties
         script: |
-          echo "flutter.sdk=$HOME/programs/flutter" > "$CM_BUILD_DIR/mobile-app/android/local.properties"
+          echo "flutter.sdk=$HOME/programs/flutter" > "$CM_BUILD_DIR/android/local.properties"
       - name: Get Flutter packages
         script: |
-          cd mobile-app
           flutter packages pub get
       - name: Flutter analyze
         script: |
-          cd mobile-app
           flutter analyze
       - name: Flutter unit tests
         script: |
-          cd mobile-app
           flutter test
         ignore_failure: true
       - name: Build APK with Flutter
         script: |
-          cd mobile-app
           flutter build apk --release
       - name: Build AAB with Flutter
         script: |
-          cd mobile-app
           flutter build appbundle --release
     artifacts:
-      - mobile-app/build/**/outputs/**/*.apk
-      - mobile-app/build/**/outputs/**/*.aab
-      - mobile-app/build/**/outputs/**/mapping.txt
-      - mobile-app/flutter_drive.log
+      - build/**/outputs/**/*.apk
+      - build/**/outputs/**/*.aab
+      - build/**/outputs/**/mapping.txt
+      - flutter_drive.log
     publishing:
       email:
         recipients:
@@ -58,6 +54,7 @@ workflows:
   ios-workflow:
     name: iOS Workflow
     max_build_duration: 120
+    working_directory: mobile-app
     environment:
       ios_signing:
         distribution_type: app_store
@@ -70,35 +67,29 @@ workflows:
     scripts:
       - name: Set up code signing settings on Xcode project
         script: |
-          cd mobile-app
           xcode-project use-profiles
       - name: Get Flutter packages
         script: |
-          cd mobile-app
           flutter packages pub get
       - name: Install pods
         script: |
-          cd mobile-app/ios
-          pod install
+          cd ios && pod install
       - name: Flutter analyze
         script: |
-          cd mobile-app
           flutter analyze
       - name: Flutter unit tests
         script: |
-          cd mobile-app
           flutter test
         ignore_failure: true
       - name: Flutter build ipa and automatic versioning
         script: |
-          cd mobile-app
           flutter build ipa --release \
             --build-name=1.0.$PROJECT_BUILD_NUMBER \
             --build-number=$PROJECT_BUILD_NUMBER
     artifacts:
-      - mobile-app/build/ios/ipa/*.ipa
+      - build/ios/ipa/*.ipa
       - /tmp/xcodebuild_logs/*.log
-      - mobile-app/flutter_drive.log
+      - flutter_drive.log
     publishing:
       email:
         recipients:
