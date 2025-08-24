@@ -2,7 +2,6 @@ workflows:
   android-workflow:
     name: Android Workflow
     max_build_duration: 120
-    working_directory: mobile-app
     environment:
       android_signing:
         - keystore_reference
@@ -11,34 +10,49 @@ workflows:
       vars:
         PACKAGE_NAME: "com.cryptoforecast.pro"
         GOOGLE_PLAY_TRACK: "internal"
+        FLUTTER_PROJECT_PATH: "mobile-app"
       flutter: stable
       xcode: latest
       cocoapods: default
     scripts:
+      - name: Check project structure
+        script: |
+          echo "Current directory: $(pwd)"
+          echo "Contents:"
+          ls -la
+          echo "Mobile app directory:"
+          ls -la mobile-app/
+          echo "Android directory:"
+          ls -la mobile-app/android/
       - name: Set up local.properties
         script: |
-          echo "flutter.sdk=$HOME/programs/flutter" > "$CM_BUILD_DIR/android/local.properties"
+          echo "flutter.sdk=$HOME/programs/flutter" > "$CM_BUILD_DIR/mobile-app/android/local.properties"
       - name: Get Flutter packages
         script: |
+          cd mobile-app
           flutter packages pub get
       - name: Flutter analyze
         script: |
+          cd mobile-app
           flutter analyze
       - name: Flutter unit tests
         script: |
+          cd mobile-app
           flutter test
         ignore_failure: true
       - name: Build APK with Flutter
         script: |
+          cd mobile-app
           flutter build apk --release
       - name: Build AAB with Flutter
         script: |
+          cd mobile-app
           flutter build appbundle --release
     artifacts:
-      - build/**/outputs/**/*.apk
-      - build/**/outputs/**/*.aab
-      - build/**/outputs/**/mapping.txt
-      - flutter_drive.log
+      - mobile-app/build/**/outputs/**/*.apk
+      - mobile-app/build/**/outputs/**/*.aab
+      - mobile-app/build/**/outputs/**/mapping.txt
+      - mobile-app/flutter_drive.log
     publishing:
       email:
         recipients:
@@ -54,42 +68,47 @@ workflows:
   ios-workflow:
     name: iOS Workflow
     max_build_duration: 120
-    working_directory: mobile-app
     environment:
       ios_signing:
         distribution_type: app_store
         bundle_identifier: com.cryptoforecast.pro
       vars:
         APP_ID: 1555555551
+        FLUTTER_PROJECT_PATH: "mobile-app"
       flutter: stable
       xcode: latest
       cocoapods: default
     scripts:
       - name: Set up code signing settings on Xcode project
         script: |
+          cd mobile-app
           xcode-project use-profiles
       - name: Get Flutter packages
         script: |
+          cd mobile-app
           flutter packages pub get
       - name: Install pods
         script: |
-          cd ios && pod install
+          cd mobile-app/ios && pod install
       - name: Flutter analyze
         script: |
+          cd mobile-app
           flutter analyze
       - name: Flutter unit tests
         script: |
+          cd mobile-app
           flutter test
         ignore_failure: true
       - name: Flutter build ipa and automatic versioning
         script: |
+          cd mobile-app
           flutter build ipa --release \
             --build-name=1.0.$PROJECT_BUILD_NUMBER \
             --build-number=$PROJECT_BUILD_NUMBER
     artifacts:
-      - build/ios/ipa/*.ipa
+      - mobile-app/build/ios/ipa/*.ipa
       - /tmp/xcodebuild_logs/*.log
-      - flutter_drive.log
+      - mobile-app/flutter_drive.log
     publishing:
       email:
         recipients:
