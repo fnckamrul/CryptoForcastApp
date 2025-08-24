@@ -1,7 +1,5 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'pages/dashboard_page.dart';
-import 'pages/not_found_page.dart';
 import 'providers/theme_provider.dart';
 import 'routing/app_router.dart';
 
@@ -37,13 +35,11 @@ class CryptoForecastApp extends ConsumerWidget {
       colorScheme: const ColorScheme.light(
         primary: Color(0xFF10B981), // emerald-500
         secondary: Color(0xFF6B7280), // gray-500
-        surface: Color(0xFFFFFFFF), // white
-        background: Color(0xFFF8FAFC), // slate-50
+        surface: Color(0xFFFFFFFF), // slate-50
         error: Color(0xFFEF4444), // red-500
         onPrimary: Color(0xFFFFFFFF),
         onSecondary: Color(0xFFFFFFFF),
-        onSurface: Color(0xFF1F2937), // gray-800
-        onBackground: Color(0xFF1F2937),
+        onSurface: Color(0xFF1F2937),
         onError: Color(0xFFFFFFFF),
       ),
       cardTheme: const CardTheme(
@@ -66,13 +62,11 @@ class CryptoForecastApp extends ConsumerWidget {
       colorScheme: const ColorScheme.dark(
         primary: Color(0xFF10B981), // emerald-500
         secondary: Color(0xFF9CA3AF), // gray-400
-        surface: Color(0xFF1E293B), // slate-800
-        background: Color(0xFF0F172A), // slate-900
+        surface: Color(0xFF1E293B), // slate-900
         error: Color(0xFFEF4444), // red-500
         onPrimary: Color(0xFF000000),
         onSecondary: Color(0xFF000000),
-        onSurface: Color(0xFFF1F5F9), // slate-100
-        onBackground: Color(0xFFF1F5F9),
+        onSurface: Color(0xFFF1F5F9),
         onError: Color(0xFFFFFFFF),
       ),
       cardTheme: const CardTheme(

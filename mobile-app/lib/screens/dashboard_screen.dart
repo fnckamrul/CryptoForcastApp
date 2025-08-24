@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../models/prediction.dart';
-import '../services/api_service.dart';
 import '../providers/dashboard_provider.dart';
 import '../widgets/prediction_card.dart';
 import '../widgets/market_overview_card.dart';

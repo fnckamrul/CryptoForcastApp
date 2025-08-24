@@ -1,0 +1,586 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>CryptoForecast Dashboard</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script>
+    tailwind.config = {
+        theme: {
+            extend: {
+                colors: {
+                    'crypto-blue': '#2563EB',
+                    'crypto-teal': '#14B8A6',
+                    'signal-up': '#10B981',
+                    'signal-down': '#EF4444',
+                }
+            }
+        }
+    };
+    </script>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+</head>
+<body class="bg-slate-900 text-white font-sans" style="font-family: 'Inter', sans-serif;">
+    <!-- @COMPONENT: AppContainer [main application wrapper] -->
+    <div class="min-h-screen bg-gradient-to-br from-slate-900 via-slate-800 to-slate-900">
+        
+        <!-- @COMPONENT: Header [top navigation and stats] -->
+        <header class="bg-slate-800 border-b border-slate-700 sticky top-0 z-40">
+            <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+                <div class="flex items-center justify-between h-16">
+                    <div class="flex items-center space-x-3">
+                        <div class="w-10 h-10 bg-crypto-blue rounded-lg flex items-center justify-center">
+                            <i class="fas fa-chart-line text-white text-lg"></i>
+                        </div>
+                        <div>
+                            <h1 class="text-xl font-bold text-white">CryptoForecast</h1>
+                            <p class="text-sm text-slate-400">AI Prediction Dashboard</p>
+                        </div>
+                    </div>
+                    
+                    <!-- @COMPONENT: HeaderStats [accuracy and status indicators] -->
+                    <div class="hidden sm:flex items-center space-x-6">
+                        <div class="text-center">
+                            <div class="text-2xl font-bold text-signal-up" data-bind="monthlyAccuracy">73%</div>
+                            <div class="text-xs text-slate-400">Monthly Accuracy</div>
+                        </div>
+                        <div class="text-center">
+                            <div class="text-2xl font-bold text-crypto-teal" data-bind="dailyPredictions">28</div>
+                            <div class="text-xs text-slate-400">Daily Predictions</div>
+                        </div>
+                        <div class="flex items-center space-x-2">
+                            <div class="w-3 h-3 bg-signal-up rounded-full animate-pulse"></div>
+                            <span class="text-sm text-slate-300">Live</span>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </header>
+        <!-- @END_COMPONENT: Header -->
+
+        <!-- @COMPONENT: MainDashboard [primary content area] -->
+        <main class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
+            
+            <!-- @COMPONENT: QuickActions [manual trigger buttons] -->
+            <div class="mb-8">
+                <div class="grid grid-cols-2 sm:grid-cols-4 gap-4">
+                    <button data-event="click:generateMonthlyPrediction" class="bg-crypto-blue hover:bg-blue-600 transition-colors duration-200 rounded-lg p-4 flex flex-col items-center space-y-2">
+                        <i class="fas fa-calendar-alt text-2xl"></i>
+                        <span class="text-sm font-medium">Generate Monthly</span>
+                    </button>
+                    <button data-event="click:sendDailyAlert" class="bg-crypto-teal hover:bg-teal-600 transition-colors duration-200 rounded-lg p-4 flex flex-col items-center space-y-2">
+                        <i class="fas fa-bell text-2xl"></i>
+                        <span class="text-sm font-medium">Daily Alert</span>
+                    </button>
+                    <button data-event="click:checkAccuracy" class="bg-amber-600 hover:bg-amber-700 transition-colors duration-200 rounded-lg p-4 flex flex-col items-center space-y-2">
+                        <i class="fas fa-check-circle text-2xl"></i>
+                        <span class="text-sm font-medium">Check Accuracy</span>
+                    </button>
+                    <button data-event="click:generateReport" class="bg-purple-600 hover:bg-purple-700 transition-colors duration-200 rounded-lg p-4 flex flex-col items-center space-y-2">
+                        <i class="fas fa-chart-bar text-2xl"></i>
+                        <span class="text-sm font-medium">Monthly Report</span>
+                    </button>
+                </div>
+            </div>
+            <!-- @END_COMPONENT: QuickActions -->
+
+            <!-- @COMPONENT: DashboardGrid [main content grid] -->
+            <div class="grid grid-cols-1 lg:grid-cols-3 gap-8">
+                
+                <!-- @COMPONENT: TodaysPrediction [current day forecast] -->
+                <div class="lg:col-span-1">
+                    <div class="bg-slate-800 rounded-xl p-6 border border-slate-700">
+                        <div class="flex items-center justify-between mb-6">
+                            <h2 class="text-lg font-semibold text-white">Today's Signal</h2>
+                            <div class="text-sm text-slate-400" data-bind="currentDate">Dec 15, 2024</div>
+                        </div>
+                        
+                        <!-- @COMPONENT: SignalCard [today's prediction display] -->
+                        <div class="text-center space-y-4">
+                            <div class="w-24 h-24 mx-auto bg-signal-up rounded-full flex items-center justify-center" data-bind="todaySignalColor">
+                                <i class="fas fa-arrow-up text-3xl text-white" data-bind="todaySignalIcon"></i>
+                            </div>
+                            <div>
+                                <div class="text-3xl font-bold text-signal-up mb-2" data-bind="todayDirection">UP</div>
+                                <div class="text-slate-300 text-sm leading-relaxed" data-bind="todayReason">
+                                    Strong institutional buying pressure expected with positive market sentiment continuing from recent regulatory clarity.
+                                </div>
+                            </div>
+                            <div class="pt-4 border-t border-slate-700">
+                                <div class="text-xs text-slate-400 mb-1">Confidence Level</div>
+                                <div class="w-full bg-slate-700 rounded-full h-2">
+                                    <div class="bg-signal-up h-2 rounded-full" style="width: 78%" data-bind="confidenceLevel"></div>
+                                </div>
+                                <div class="text-sm font-medium text-slate-300 mt-1" data-bind="confidencePercentage">78%</div>
+                            </div>
+                        </div>
+                        <!-- @END_COMPONENT: SignalCard -->
+                    </div>
+                </div>
+                <!-- @END_COMPONENT: TodaysPrediction -->
+
+                <!-- @COMPONENT: MonthlyPredictions [calendar view] -->
+                <div class="lg:col-span-2">
+                    <div class="bg-slate-800 rounded-xl p-6 border border-slate-700">
+                        <div class="flex items-center justify-between mb-6">
+                            <h2 class="text-lg font-semibold text-white">December 2024 Predictions</h2>
+                            <div class="flex items-center space-x-2">
+                                <div class="flex items-center space-x-1">
+                                    <div class="w-3 h-3 bg-signal-up rounded-full"></div>
+                                    <span class="text-xs text-slate-400">UP</span>
+                                </div>
+                                <div class="flex items-center space-x-1">
+                                    <div class="w-3 h-3 bg-signal-down rounded-full"></div>
+                                    <span class="text-xs text-slate-400">DOWN</span>
+                                </div>
+                            </div>
+                        </div>
+                        
+                        <!-- @COMPONENT: PredictionCalendar [monthly calendar grid] -->
+                        <div class="grid grid-cols-7 gap-2 mb-4">
+                            <div class="text-center text-xs font-medium text-slate-400 py-2">Sun</div>
+                            <div class="text-center text-xs font-medium text-slate-400 py-2">Mon</div>
+                            <div class="text-center text-xs font-medium text-slate-400 py-2">Tue</div>
+                            <div class="text-center text-xs font-medium text-slate-400 py-2">Wed</div>
+                            <div class="text-center text-xs font-medium text-slate-400 py-2">Thu</div>
+                            <div class="text-center text-xs font-medium text-slate-400 py-2">Fri</div>
+                            <div class="text-center text-xs font-medium text-slate-400 py-2">Sat</div>
+                        </div>
+                        
+                        <!-- @MAP: monthlyPredictions.map(day => ( -->
+                        <div class="grid grid-cols-7 gap-2" data-mock="true">
+                            <!-- Empty cells for calendar start -->
+                            <div></div>
+                            <div></div>
+                            <div></div>
+                            <div></div>
+                            <div></div>
+                            <div></div>
+                            
+                            <!-- Day 1 -->
+                            <div class="relative group">
+                                <div class="w-10 h-10 bg-signal-up rounded-lg flex items-center justify-center text-sm font-medium cursor-pointer hover:scale-105 transition-transform">1</div>
+                                <div class="absolute bottom-12 left-1/2 transform -translate-x-1/2 bg-slate-700 text-xs px-2 py-1 rounded opacity-0 group-hover:opacity-100 transition-opacity whitespace-nowrap z-10">Market optimism</div>
+                            </div>
+                            
+                            <!-- Day 2 -->
+                            <div class="relative group">
+                                <div class="w-10 h-10 bg-signal-down rounded-lg flex items-center justify-center text-sm font-medium cursor-pointer hover:scale-105 transition-transform">2</div>
+                                <div class="absolute bottom-12 left-1/2 transform -translate-x-1/2 bg-slate-700 text-xs px-2 py-1 rounded opacity-0 group-hover:opacity-100 transition-opacity whitespace-nowrap z-10">Profit taking</div>
+                            </div>
+                            
+                            <!-- Continue pattern for more days -->
+                            <div class="relative group">
+                                <div class="w-10 h-10 bg-signal-up rounded-lg flex items-center justify-center text-sm font-medium cursor-pointer hover:scale-105 transition-transform">3</div>
+                            </div>
+                            <div class="relative group">
+                                <div class="w-10 h-10 bg-signal-up rounded-lg flex items-center justify-center text-sm font-medium cursor-pointer hover:scale-105 transition-transform">4</div>
+                            </div>
+                            <div class="relative group">
+                                <div class="w-10 h-10 bg-signal-down rounded-lg flex items-center justify-center text-sm font-medium cursor-pointer hover:scale-105 transition-transform">5</div>
+                            </div>
+                            <div class="relative group">
+                                <div class="w-10 h-10 bg-signal-up rounded-lg flex items-center justify-center text-sm font-medium cursor-pointer hover:scale-105 transition-transform">6</div>
+                            </div>
+                            <div class="relative group">
+                                <div class="w-10 h-10 bg-signal-down rounded-lg flex items-center justify-center text-sm font-medium cursor-pointer hover:scale-105 transition-transform">7</div>
+                            </div>
+                            
+                            <!-- Week 2 -->
+                            <div class="relative group">
+                                <div class="w-10 h-10 bg-signal-up rounded-lg flex items-center justify-center text-sm font-medium cursor-pointer hover:scale-105 transition-transform">8</div>
+                            </div>
+                            <div class="relative group">
+                                <div class="w-10 h-10 bg-signal-up rounded-lg flex items-center justify-center text-sm font-medium cursor-pointer hover:scale-105 transition-transform">9</div>
+                            </div>
+                            <div class="relative group">
+                                <div class="w-10 h-10 bg-signal-down rounded-lg flex items-center justify-center text-sm font-medium cursor-pointer hover:scale-105 transition-transform">10</div>
+                            </div>
+                            <div class="relative group">
+                                <div class="w-10 h-10 bg-signal-up rounded-lg flex items-center justify-center text-sm font-medium cursor-pointer hover:scale-105 transition-transform">11</div>
+                            </div>
+                            <div class="relative group">
+                                <div class="w-10 h-10 bg-signal-up rounded-lg flex items-center justify-center text-sm font-medium cursor-pointer hover:scale-105 transition-transform">12</div>
+                            </div>
+                            <div class="relative group">
+                                <div class="w-10 h-10 bg-signal-down rounded-lg flex items-center justify-center text-sm font-medium cursor-pointer hover:scale-105 transition-transform">13</div>
+                            </div>
+                            <div class="relative group">
+                                <div class="w-10 h-10 bg-signal-up rounded-lg flex items-center justify-center text-sm font-medium cursor-pointer hover:scale-105 transition-transform">14</div>
+                            </div>
+                            
+                            <!-- Current day highlighted -->
+                            <div class="relative group">
+                                <div class="w-10 h-10 bg-signal-up rounded-lg flex items-center justify-center text-sm font-medium cursor-pointer hover:scale-105 transition-transform ring-2 ring-crypto-blue ring-offset-2 ring-offset-slate-800">15</div>
+                            </div>
+                            
+                            <!-- Future days -->
+                            <div class="relative group">
+                                <div class="w-10 h-10 bg-slate-600 rounded-lg flex items-center justify-center text-sm font-medium text-slate-400">16</div>
+                            </div>
+                            <div class="relative group">
+                                <div class="w-10 h-10 bg-slate-600 rounded-lg flex items-center justify-center text-sm font-medium text-slate-400">17</div>
+                            </div>
+                            <div class="relative group">
+                                <div class="w-10 h-10 bg-slate-600 rounded-lg flex items-center justify-center text-sm font-medium text-slate-400">18</div>
+                            </div>
+                            <div class="relative group">
+                                <div class="w-10 h-10 bg-slate-600 rounded-lg flex items-center justify-center text-sm font-medium text-slate-400">19</div>
+                            </div>
+                            <div class="relative group">
+                                <div class="w-10 h-10 bg-slate-600 rounded-lg flex items-center justify-center text-sm font-medium text-slate-400">20</div>
+                            </div>
+                            <div class="relative group">
+                                <div class="w-10 h-10 bg-slate-600 rounded-lg flex items-center justify-center text-sm font-medium text-slate-400">21</div>
+                            </div>
+                            
+                            <!-- Continue for remaining days -->
+                            <div class="relative group">
+                                <div class="w-10 h-10 bg-slate-600 rounded-lg flex items-center justify-center text-sm font-medium text-slate-400">22</div>
+                            </div>
+                            <div class="relative group">
+                                <div class="w-10 h-10 bg-slate-600 rounded-lg flex items-center justify-center text-sm font-medium text-slate-400">23</div>
+                            </div>
+                            <div class="relative group">
+                                <div class="w-10 h-10 bg-slate-600 rounded-lg flex items-center justify-center text-sm font-medium text-slate-400">24</div>
+                            </div>
+                            <div class="relative group">
+                                <div class="w-10 h-10 bg-slate-600 rounded-lg flex items-center justify-center text-sm font-medium text-slate-400">25</div>
+                            </div>
+                            <div class="relative group">
+                                <div class="w-10 h-10 bg-slate-600 rounded-lg flex items-center justify-center text-sm font-medium text-slate-400">26</div>
+                            </div>
+                            <div class="relative group">
+                                <div class="w-10 h-10 bg-slate-600 rounded-lg flex items-center justify-center text-sm font-medium text-slate-400">27</div>
+                            </div>
+                            <div class="relative group">
+                                <div class="w-10 h-10 bg-slate-600 rounded-lg flex items-center justify-center text-sm font-medium text-slate-400">28</div>
+                            </div>
+                            
+                            <div class="relative group">
+                                <div class="w-10 h-10 bg-slate-600 rounded-lg flex items-center justify-center text-sm font-medium text-slate-400">29</div>
+                            </div>
+                            <div class="relative group">
+                                <div class="w-10 h-10 bg-slate-600 rounded-lg flex items-center justify-center text-sm font-medium text-slate-400">30</div>
+                            </div>
+                            <div class="relative group">
+                                <div class="w-10 h-10 bg-slate-600 rounded-lg flex items-center justify-center text-sm font-medium text-slate-400">31</div>
+                            </div>
+                        </div>
+                        <!-- @END_MAP )) -->
+                        
+                        <div class="mt-4 pt-4 border-t border-slate-700">
+                            <div class="grid grid-cols-3 gap-4 text-center">
+                                <div>
+                                    <div class="text-lg font-bold text-signal-up" data-bind="upPredictions">8</div>
+                                    <div class="text-xs text-slate-400">UP Days</div>
+                                </div>
+                                <div>
+                                    <div class="text-lg font-bold text-signal-down" data-bind="downPredictions">7</div>
+                                    <div class="text-xs text-slate-400">DOWN Days</div>
+                                </div>
+                                <div>
+                                    <div class="text-lg font-bold text-crypto-teal" data-bind="totalPredictions">15</div>
+                                    <div class="text-xs text-slate-400">Total</div>
+                                </div>
+                            </div>
+                        </div>
+                        <!-- @END_COMPONENT: PredictionCalendar -->
+                    </div>
+                </div>
+                <!-- @END_COMPONENT: MonthlyPredictions -->
+                
+            </div>
+            
+            <!-- @COMPONENT: AccuracySection [tracking and reports] -->
+            <div class="mt-8 grid grid-cols-1 md:grid-cols-2 gap-8">
+                
+                <!-- @COMPONENT: AccuracyTracking [daily accuracy display] -->
+                <div class="bg-slate-800 rounded-xl p-6 border border-slate-700">
+                    <div class="flex items-center justify-between mb-6">
+                        <h2 class="text-lg font-semibold text-white">Accuracy Tracking</h2>
+                        <div class="text-sm text-slate-400">Last 7 Days</div>
+                    </div>
+                    
+                    <!-- @COMPONENT: AccuracyChart [visual accuracy representation] -->
+                    <div class="space-y-4">
+                        <!-- @MAP: recentAccuracy.map(day => ( -->
+                        <div class="flex items-center justify-between" data-mock="true">
+                            <div class="flex items-center space-x-3">
+                                <div class="text-sm text-slate-300">Dec 14</div>
+                                <div class="flex items-center space-x-2">
+                                    <div class="w-3 h-3 bg-signal-up rounded-full"></div>
+                                    <span class="text-xs text-slate-400">UP</span>
+                                </div>
+                            </div>
+                            <div class="flex items-center space-x-2">
+                                <i class="fas fa-check-circle text-signal-up text-sm"></i>
+                                <span class="text-xs text-signal-up font-medium">Correct</span>
+                            </div>
+                        </div>
+                        
+                        <div class="flex items-center justify-between">
+                            <div class="flex items-center space-x-3">
+                                <div class="text-sm text-slate-300">Dec 13</div>
+                                <div class="flex items-center space-x-2">
+                                    <div class="w-3 h-3 bg-signal-down rounded-full"></div>
+                                    <span class="text-xs text-slate-400">DOWN</span>
+                                </div>
+                            </div>
+                            <div class="flex items-center space-x-2">
+                                <i class="fas fa-times-circle text-signal-down text-sm"></i>
+                                <span class="text-xs text-signal-down font-medium">Wrong</span>
+                            </div>
+                        </div>
+                        
+                        <div class="flex items-center justify-between">
+                            <div class="flex items-center space-x-3">
+                                <div class="text-sm text-slate-300">Dec 12</div>
+                                <div class="flex items-center space-x-2">
+                                    <div class="w-3 h-3 bg-signal-up rounded-full"></div>
+                                    <span class="text-xs text-slate-400">UP</span>
+                                </div>
+                            </div>
+                            <div class="flex items-center space-x-2">
+                                <i class="fas fa-check-circle text-signal-up text-sm"></i>
+                                <span class="text-xs text-signal-up font-medium">Correct</span>
+                            </div>
+                        </div>
+                        
+                        <div class="flex items-center justify-between">
+                            <div class="flex items-center space-x-3">
+                                <div class="text-sm text-slate-300">Dec 11</div>
+                                <div class="flex items-center space-x-2">
+                                    <div class="w-3 h-3 bg-signal-up rounded-full"></div>
+                                    <span class="text-xs text-slate-400">UP</span>
+                                </div>
+                            </div>
+                            <div class="flex items-center space-x-2">
+                                <i class="fas fa-check-circle text-signal-up text-sm"></i>
+                                <span class="text-xs text-signal-up font-medium">Correct</span>
+                            </div>
+                        </div>
+                        
+                        <div class="flex items-center justify-between">
+                            <div class="flex items-center space-x-3">
+                                <div class="text-sm text-slate-300">Dec 10</div>
+                                <div class="flex items-center space-x-2">
+                                    <div class="w-3 h-3 bg-signal-down rounded-full"></div>
+                                    <span class="text-xs text-slate-400">DOWN</span>
+                                </div>
+                            </div>
+                            <div class="flex items-center space-x-2">
+                                <i class="fas fa-check-circle text-signal-up text-sm"></i>
+                                <span class="text-xs text-signal-up font-medium">Correct</span>
+                            </div>
+                        </div>
+                        <!-- @END_MAP )) -->
+                    </div>
+                    
+                    <div class="mt-6 pt-4 border-t border-slate-700">
+                        <div class="grid grid-cols-2 gap-4 text-center">
+                            <div>
+                                <div class="text-2xl font-bold text-signal-up" data-bind="correctPredictions">4</div>
+                                <div class="text-xs text-slate-400">Correct</div>
+                            </div>
+                            <div>
+                                <div class="text-2xl font-bold text-signal-down" data-bind="wrongPredictions">1</div>
+                                <div class="text-xs text-slate-400">Wrong</div>
+                            </div>
+                        </div>
+                    </div>
+                    <!-- @END_COMPONENT: AccuracyChart -->
+                </div>
+                <!-- @END_COMPONENT: AccuracyTracking -->
+                
+                <!-- @COMPONENT: MonthlyReport [performance summary] -->
+                <div class="bg-slate-800 rounded-xl p-6 border border-slate-700">
+                    <div class="flex items-center justify-between mb-6">
+                        <h2 class="text-lg font-semibold text-white">Monthly Report</h2>
+                        <div class="text-sm text-slate-400">December 2024</div>
+                    </div>
+                    
+                    <!-- @COMPONENT: PerformanceMetrics [key statistics] -->
+                    <div class="space-y-6">
+                        <!-- Overall Accuracy -->
+                        <div class="text-center">
+                            <div class="text-4xl font-bold text-crypto-teal mb-2" data-bind="overallAccuracy">73.3%</div>
+                            <div class="text-sm text-slate-400">Overall Accuracy</div>
+                            <div class="w-full bg-slate-700 rounded-full h-3 mt-3">
+                                <div class="bg-crypto-teal h-3 rounded-full" style="width: 73.3%"></div>
+                            </div>
+                        </div>
+                        
+                        <!-- Performance Breakdown -->
+                        <div class="grid grid-cols-2 gap-4">
+                            <div class="bg-slate-700 rounded-lg p-4 text-center">
+                                <div class="text-xl font-bold text-signal-up" data-bind="upAccuracy">80%</div>
+                                <div class="text-xs text-slate-400">UP Accuracy</div>
+                                <div class="text-xs text-slate-500 mt-1" data-bind="upStats">8/10 correct</div>
+                            </div>
+                            <div class="bg-slate-700 rounded-lg p-4 text-center">
+                                <div class="text-xl font-bold text-signal-down" data-bind="downAccuracy">65%</div>
+                                <div class="text-xs text-slate-400">DOWN Accuracy</div>
+                                <div class="text-xs text-slate-500 mt-1" data-bind="downStats">3/5 correct</div>
+                            </div>
+                        </div>
+                        
+                        <!-- Streak Information -->
+                        <div class="bg-gradient-to-r from-crypto-blue to-crypto-teal rounded-lg p-4">
+                            <div class="flex items-center justify-between">
+                                <div>
+                                    <div class="text-lg font-bold text-white" data-bind="currentStreak">3</div>
+                                    <div class="text-xs text-blue-200">Current Streak</div>
+                                </div>
+                                <div>
+                                    <div class="text-lg font-bold text-white" data-bind="bestStreak">7</div>
+                                    <div class="text-xs text-blue-200">Best Streak</div>
+                                </div>
+                                <i class="fas fa-fire text-2xl text-orange-400"></i>
+                            </div>
+                        </div>
+                        
+                        <!-- Next Action -->
+                        <div class="text-center">
+                            <button data-event="click:exportReport" class="bg-purple-600 hover:bg-purple-700 transition-colors duration-200 px-4 py-2 rounded-lg text-sm font-medium">
+                                <i class="fas fa-download mr-2"></i>Export Report
+                            </button>
+                        </div>
+                    </div>
+                    <!-- @END_COMPONENT: PerformanceMetrics -->
+                </div>
+                <!-- @END_COMPONENT: MonthlyReport -->
+            </div>
+            <!-- @END_COMPONENT: AccuracySection -->
+            
+            <!-- @COMPONENT: RecentActivity [activity feed] -->
+            <div class="mt-8">
+                <div class="bg-slate-800 rounded-xl p-6 border border-slate-700">
+                    <h2 class="text-lg font-semibold text-white mb-6">Recent Activity</h2>
+                    
+                    <!-- @COMPONENT: ActivityFeed [chronological activity list] -->
+                    <div class="space-y-4" data-mock="true">
+                        <!-- @MAP: recentActivity.map(activity => ( -->
+                        <div class="flex items-center space-x-4 p-3 bg-slate-700 rounded-lg">
+                            <div class="w-2 h-2 bg-crypto-teal rounded-full"></div>
+                            <div class="flex-1">
+                                <div class="text-sm text-white">Daily prediction generated for December 15</div>
+                                <div class="text-xs text-slate-400">Signal: UP - Market optimism continues</div>
+                            </div>
+                            <div class="text-xs text-slate-400">2 hours ago</div>
+                        </div>
+                        
+                        <div class="flex items-center space-x-4 p-3 bg-slate-700 rounded-lg">
+                            <div class="w-2 h-2 bg-signal-up rounded-full"></div>
+                            <div class="flex-1">
+                                <div class="text-sm text-white">Accuracy check completed for December 14</div>
+                                <div class="text-xs text-slate-400">Result: Correct prediction (UP)</div>
+                            </div>
+                            <div class="text-xs text-slate-400">1 day ago</div>
+                        </div>
+                        
+                        <div class="flex items-center space-x-4 p-3 bg-slate-700 rounded-lg">
+                            <div class="w-2 h-2 bg-crypto-blue rounded-full"></div>
+                            <div class="flex-1">
+                                <div class="text-sm text-white">Monthly predictions generated</div>
+                                <div class="text-xs text-slate-400">December 2024 forecast completed</div>
+                            </div>
+                            <div class="text-xs text-slate-400">2 weeks ago</div>
+                        </div>
+                        <!-- @END_MAP )) -->
+                    </div>
+                    <!-- @END_COMPONENT: ActivityFeed -->
+                </div>
+            </div>
+            <!-- @END_COMPONENT: RecentActivity -->
+            
+        </main>
+        <!-- @END_COMPONENT: MainDashboard -->
+        
+        <!-- @COMPONENT: MobileStats [mobile-only statistics] -->
+        <div class="sm:hidden fixed bottom-0 left-0 right-0 bg-slate-800 border-t border-slate-700 px-4 py-3">
+            <div class="flex justify-around text-center">
+                <div>
+                    <div class="text-lg font-bold text-signal-up" data-bind="mobileAccuracy">73%</div>
+                    <div class="text-xs text-slate-400">Accuracy</div>
+                </div>
+                <div>
+                    <div class="text-lg font-bold text-crypto-teal" data-bind="mobilePredictions">28</div>
+                    <div class="text-xs text-slate-400">Predictions</div>
+                </div>
+                <div>
+                    <div class="text-lg font-bold text-amber-400" data-bind="mobileStreak">3</div>
+                    <div class="text-xs text-slate-400">Streak</div>
+                </div>
+            </div>
+        </div>
+        <!-- @END_COMPONENT: MobileStats -->
+    </div>
+    <!-- @END_COMPONENT: AppContainer -->
+
+    <script>
+    // TODO: Implement business logic, API calls, or state management
+    (function() {
+        'use strict';
+        
+        // Mock data for demonstration
+        let mockData = {
+            monthlyAccuracy: 73,
+            dailyPredictions: 28,
+            todaySignal: 'UP',
+            todayReason: 'Strong institutional buying pressure expected',
+            confidenceLevel: 78,
+            currentStreak: 3,
+            bestStreak: 7
+        };
+        
+        // Simulated button interactions
+        document.addEventListener('DOMContentLoaded', function() {
+            // Add click handlers for demonstration
+            const buttons = document.querySelectorAll('button[data-event]');
+            buttons.forEach(button => {
+                button.addEventListener('click', function() {
+                    const action = this.dataset.event.split(':')[1];
+                    console.log(`Triggered: ${action}`);
+                    
+                    // Show loading state
+                    const originalText = this.innerHTML;
+                    this.innerHTML = '<i class="fas fa-spinner fa-spin"></i>';
+                    this.disabled = true;
+                    
+                    // Simulate async operation
+                    setTimeout(() => {
+                        this.innerHTML = originalText;
+                        this.disabled = false;
+                        
+                        // Show success feedback
+                        showNotification(`${action} completed successfully!`, 'success');
+                    }, 1500);
+                });
+            });
+        });
+        
+        function showNotification(message, type) {
+            // TODO: Implement proper notification system
+            const notification = document.createElement('div');
+            notification.className = `fixed top-4 right-4 z-50 p-4 rounded-lg text-white ${type === 'success' ? 'bg-signal-up' : 'bg-signal-down'}`;
+            notification.textContent = message;
+            document.body.appendChild(notification);
+            
+            setTimeout(() => {
+                notification.remove();
+            }, 3000);
+        }
+        
+        // TODO: Implement WebSocket connection for real-time updates
+        // TODO: Add data persistence layer
+        // TODO: Integrate with actual crypto APIs
+        // TODO: Add user authentication
+        // TODO: Implement export functionality
+        
+    })();
+    </script>
+</body>
+</html>
