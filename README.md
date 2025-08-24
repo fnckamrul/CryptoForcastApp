@@ -2,3 +2,4 @@
 # cryptoForcast
 # cryptoForcast
 # cryptoForcast
+# CryptoForcastApp
